@@ -551,3 +551,13 @@ This enables future evolution without breaking existing expressions.
 | Frontend display | `web/src/helpers/render.jsx`, `web/src/helpers/utils.jsx` |
 | Model detail | `web/src/components/table/model-pricing/modal/components/DynamicPricingBreakdown.jsx` |
 | Log display | `web/src/hooks/usage-logs/useUsageLogsData.jsx`, `web/src/components/table/usage-logs/UsageLogsColumnDefs.jsx` |
+
+### NovelAI billing facts (Chisa fork)
+
+When an expression mentions `nai.`, `relay/helper/nai_billing_facts.go` adds a
+`nai` object to the billing input, computed from the client's request (JSON body,
+or the size/parameters/extra_fields fields of a multipart edit): `nai.width`,
+`nai.height`, `nai.pixels`, `nai.steps`, `nai.refs`, `nai.vibes`, `nai.free`,
+`nai.units`, `nai.anlas_v4`, `nai.anlas_v5` (Anlas NovelAI charges an Opus account
+for one image). A client-sent `nai` field is overwritten. Example:
+`(param("nai.anlas_v5") <= 0 ? tier("free", fixed(0.05)) : tier("paid", fixed(0.2))) * image_count`
