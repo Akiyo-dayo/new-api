@@ -20,7 +20,7 @@ import type { TOptions } from 'i18next'
 
 import { toIntlLocale } from '@/i18n/languages'
 
-import { flattenBinary } from './display'
+import { flattenBinary, readParamComparison } from './display'
 import { compileBillingExpression } from './parser'
 import { TIME_FUNCTIONS, type ExpressionNode, type TimeFunction } from './types'
 
@@ -144,6 +144,24 @@ function describeBillingCondition(
         condition: description.text,
       }),
       kind: 'combined',
+    }
+  }
+  const param = readParamComparison(node)
+  if (param) {
+    const anlas = /^nai\.anlas_v\d+$/.test(param.key)
+    if (anlas && param.value === 0 && param.op === '<=') {
+      return { text: t('No Anlas used'), kind: 'combined', timezone: '' }
+    }
+    const symbols: Record<string, string> = {
+      '<': '<',
+      '<=': '≤',
+      '>': '>',
+      '>=': '≥',
+    }
+    return {
+      text: `${anlas ? t('Anlas used') : param.key} ${symbols[param.op]} ${param.value.toLocaleString(toIntlLocale(locale))}`,
+      kind: 'combined',
+      timezone: '',
     }
   }
   if (

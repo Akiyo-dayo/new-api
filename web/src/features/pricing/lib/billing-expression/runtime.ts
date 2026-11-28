@@ -343,6 +343,12 @@ class BillingRuntime {
     if (node.operator === '||') {
       return { value: this.boolean(node.left) || this.boolean(node.right) }
     }
+    if (node.operator === '??') {
+      const value = this.evaluate(node.left)
+      return value.value === null || value.value === undefined
+        ? this.evaluate(node.right)
+        : value
+    }
     const left = this.evaluate(node.left)
     const right = this.evaluate(node.right)
     const a = left.value

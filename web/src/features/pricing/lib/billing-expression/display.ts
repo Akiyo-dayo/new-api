@@ -80,6 +80,52 @@ function tokenConditions(node: ExpressionNode): TokenTierCondition[] | null {
   return conditions
 }
 
+export type ParamComparison = {
+  key: string
+  op: '<' | '<=' | '>' | '>='
+  value: number
+}
+
+/** `param("k") op N` or `(param("k") ?? 0) op N`: a request-fact threshold. */
+export function readParamComparison(
+  node: ExpressionNode
+): ParamComparison | null {
+  if (
+    node.kind !== 'binary' ||
+    !['<', '<=', '>', '>='].includes(node.operator) ||
+    node.right.kind !== 'literal' ||
+    typeof node.right.value !== 'number'
+  ) {
+    return null
+  }
+  let input = node.left
+  if (
+    input.kind === 'binary' &&
+    input.operator === '??' &&
+    input.right.kind === 'literal' &&
+    typeof input.right.value === 'number'
+  ) {
+    input = input.left
+  }
+  if (
+    input.kind !== 'call' ||
+    input.name !== 'param' ||
+    input.args[0]?.kind !== 'literal' ||
+    typeof input.args[0].value !== 'string'
+  ) {
+    return null
+  }
+  return {
+    key: input.args[0].value,
+    op: node.operator as ParamComparison['op'],
+    value: node.right.value,
+  }
+}
+
+function paramConditionText(condition: ParamComparison): string {
+  return `param(${JSON.stringify(condition.key)}) ${condition.op} ${condition.value}`
+}
+
 function nonnegativePriceLiteral(node: ExpressionNode): number | null {
   if (
     node.kind === 'literal' &&
@@ -260,16 +306,31 @@ export function readTokenTierChain(node: ExpressionNode): TokenTier[] | null {
   }
   const tiers: TokenTier[] = []
   let remaining = node
+  // A chain may also step on one request fact, e.g. Anlas brackets:
+  // param("nai.anlas_v5") <= 0 ? tier("free", fixed(0.03)) : ... <= 20 ? ... : tier("A300+", fixed(1.5)).
+  // Those tiers carry no token conditions; the threshold travels as conditionText.
+  let lastParam: ParamComparison | null = null
   while (remaining.kind === 'conditional') {
     const conditions = tokenConditions(remaining.condition)
-    if (!conditions) return null
-    const tier = tokenTier(remaining.yes, conditions)
+    const param = conditions ? null : readParamComparison(remaining.condition)
+    if (!conditions && !param) return null
+    const tier = tokenTier(remaining.yes, conditions ?? [])
     if (!tier) return null
+    if (param) {
+      tier.conditionText = paramConditionText(param)
+      lastParam = param
+    }
     tiers.push(tier)
     remaining = remaining.no
   }
   const fallback = tokenTier(remaining, [])
   if (!fallback) return null
+  if (lastParam && (lastParam.op === '<=' || lastParam.op === '<')) {
+    fallback.conditionText = paramConditionText({
+      ...lastParam,
+      op: lastParam.op === '<=' ? '>' : '>=',
+    })
+  }
   return [...tiers, fallback]
 }
 

@@ -52,6 +52,8 @@ const PRECEDENCE: Readonly<Record<string, number>> = {
   '*': 6,
   '/': 6,
   '%': 6,
+  // expr-lang binds ?? tighter than any arithmetic: `param("x") ?? 0 <= 5` is `(param("x") ?? 0) <= 5`.
+  '??': 8,
 }
 
 class BillingParser {
@@ -184,7 +186,9 @@ class BillingParser {
       this.cursor += name[0].length
       return { kind: 'name', text: name[0], start, end: this.cursor }
     }
-    const operator = rest.match(/^(?:&&|\|\||==|!=|<=|>=|[+\-*/%<>()!?:,])/)
+    const operator = rest.match(
+      /^(?:&&|\|\||==|!=|<=|>=|\?\?|[+\-*/%<>()!?:,])/
+    )
     if (!operator) {
       throw new BillingExpressionError({
         code: 'unsupported',
@@ -386,6 +390,9 @@ function checkExpressionTypes(ast: ExpressionNode): void {
         result = 'boolean'
       } else if (['==', '!=', '<', '<=', '>', '>='].includes(node.operator)) {
         result = 'boolean'
+      } else if (node.operator === '??') {
+        const left = types.get(node.left)
+        result = left === types.get(node.right) ? (left ?? 'dynamic') : 'dynamic'
       } else if (
         node.operator === '+' &&
         types.get(node.left) === 'string' &&
