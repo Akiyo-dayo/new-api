@@ -114,6 +114,8 @@ type DynamicPricingBreakdownProps = {
 
 type BreakdownTier = ParsedTier | ParsedTaskTier
 
+const PER_UNIT_FIELD = 'perUnitPrice'
+
 type BreakdownPriceField = {
   id: string
   label: string
@@ -215,6 +217,14 @@ function formatBreakdownPrice(
   taskPriceOptions: DynamicPricingBreakdownProps['taskPriceOptions'],
   language: string
 ): string {
+  if (field.id === PER_UNIT_FIELD) {
+    const perUnit = formatTaskUsageUnitPrice(value, {
+      ...priceOptions,
+      ...taskPriceOptions,
+      tokenUnit: 'M',
+    })
+    return `${perUnit}/${t('Anlas')}`
+  }
   const amount =
     field.labelKind === 'schema' ||
     field.unit === 'request' ||
@@ -469,6 +479,19 @@ export function DynamicPricingBreakdown({
             ? Number(tier.fixedPrice)
             : Number.NaN,
       })
+      // fixed(param("nai.anlas_v5") * 0.0045): priced per unit of a request fact.
+      if (tiers.some((tier) => !isTaskBreakdownTier(tier) && tier.perUnit)) {
+        fields.push({
+          id: PER_UNIT_FIELD,
+          label: 'Price per Anlas',
+          labelKind: 'i18n',
+          unit: 'credit',
+          value: (tier) =>
+            !isTaskBreakdownTier(tier) && tier.perUnit
+              ? tier.perUnit.price
+              : Number.NaN,
+        })
+      }
     }
     return fields
   })()

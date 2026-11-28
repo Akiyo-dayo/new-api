@@ -39,6 +39,34 @@ func isRequestPriceMultiplier(node ast.Node) bool {
 	return multiplierOK && fallbackOK && fallback == 1 && multiplier >= 0 && !math.IsNaN(multiplier) && !math.IsInf(multiplier, 0)
 }
 
+// fixedAmountForbidden names what a computed fixed amount may not read: token and
+// usage counts (they are unknown before the call, so the price would not be fixed),
+// the image multiplier (it belongs outside the tier) and other pricing markers.
+var fixedAmountForbidden = map[string]bool{
+	"p": true, "c": true, "len": true, "cr": true, "cc": true, "cc1h": true,
+	"img": true, "img_cr": true, "img_o": true, "ai": true, "ao": true,
+	"u": true, "has": true, "image_count": true, "tier": true, "fixed": true,
+}
+
+// isRequestFactAmount accepts a computed per-request price such as
+// fixed((param("nai.anlas_v5") ?? 0) * 0.0045): it must read the client's
+// request (param or header) and nothing that is only known after the call.
+// Chisa fork addition; the run-time fixed() rejects a negative or non-finite result.
+func isRequestFactAmount(node ast.Node) bool {
+	readsRequest := false
+	forbidden := ast.Find(node, func(part ast.Node) bool {
+		identifier, ok := part.(*ast.IdentifierNode)
+		if !ok {
+			return false
+		}
+		if identifier.Value == "param" || identifier.Value == "header" {
+			readsRequest = true
+		}
+		return fixedAmountForbidden[identifier.Value]
+	}) != nil
+	return readsRequest && !forbidden
+}
+
 // validateFixedPricingTree enforces one pricing leaf per execution. Without
 // this invariant, adding two tiers or multiplying a fixed price by tokens
 // would make both the request charge and its billing-unit trace ambiguous.
@@ -76,7 +104,10 @@ func validateFixedPricingTree(node ast.Node) error {
 				if literal && amount >= 0 && !math.IsNaN(amount) && !math.IsInf(amount*1_000_000, 0) {
 					return nil
 				}
-				return fmt.Errorf("fixed price must be a finite, non-negative numeric literal with a finite v1 value")
+				if !literal && isRequestFactAmount(fixed.Arguments[0]) {
+					return nil
+				}
+				return fmt.Errorf("fixed price must be a finite, non-negative numeric literal with a finite v1 value, or an amount computed from request params (e.g. fixed(param(\"n\") * 0.01))")
 			}
 		}
 		if !containsPricingMarker(price) {

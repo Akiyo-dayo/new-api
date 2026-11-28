@@ -278,6 +278,7 @@ export type TierCondition = {
 export type ParsedTier = {
   billingUnit?: 'token' | 'request'
   fixedPrice?: number
+  perUnit?: { key: string; price: number }
   conditionText?: string
   label: string
   conditions: TierCondition[]
@@ -311,6 +312,7 @@ function mapTokenTier(
     ...(tier.billingUnit === 'request'
       ? { billingUnit: tier.billingUnit, fixedPrice: tier.fixedPrice }
       : {}),
+    ...(tier.perUnit ? { perUnit: tier.perUnit } : {}),
     ...(tier.conditionText ? { conditionText: tier.conditionText } : {}),
     ...Object.fromEntries(
       Object.entries(tier.prices).map(([key, price]) => [

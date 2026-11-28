@@ -481,6 +481,19 @@ function validateFixedPricingTree(
       ) {
         return
       }
+      // Mirrors the backend's isRequestFactAmount: a price computed from the
+      // client's request (param/header) only, never from tokens, usage or image_count.
+      if (amount.kind !== 'literal') {
+        const dependencies = expressionDependencies(amount)
+        const functions = [...dependencies.functions]
+        if (
+          dependencies.variables.size === 0 &&
+          functions.some((name) => name === 'param' || name === 'header') &&
+          !functions.some((name) => ['u', 'has', 'tier', 'fixed'].includes(name))
+        ) {
+          return
+        }
+      }
     } else if (!containsPricingMarker(price)) return
   }
   throw new BillingExpressionError({

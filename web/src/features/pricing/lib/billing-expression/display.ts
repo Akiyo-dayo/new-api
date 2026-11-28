@@ -37,6 +37,8 @@ export type TokenTier = {
   imageCount?: boolean
   billingUnit?: 'token' | 'request'
   fixedPrice?: number
+  /** fixed(param("k") * price): the request price is price per unit of request fact k. */
+  perUnit?: { key: string; price: number }
   label: string
   conditions: TokenTierCondition[]
   prices: Partial<Record<TokenVariable, number>>
@@ -98,7 +100,18 @@ export function readParamComparison(
   ) {
     return null
   }
-  let input = node.left
+  const key = readParamKey(node.left)
+  if (key === null) return null
+  return {
+    key,
+    op: node.operator as ParamComparison['op'],
+    value: node.right.value,
+  }
+}
+
+/** The key of `param("k")` or `param("k") ?? <number>`. */
+function readParamKey(node: ExpressionNode): string | null {
+  let input = node
   if (
     input.kind === 'binary' &&
     input.operator === '??' &&
@@ -115,11 +128,23 @@ export function readParamComparison(
   ) {
     return null
   }
-  return {
-    key: input.args[0].value,
-    op: node.operator as ParamComparison['op'],
-    value: node.right.value,
+  return input.args[0].value
+}
+
+/** `param("k") * price` (either order): a price per unit of a request fact. */
+function readPerUnitAmount(
+  node: ExpressionNode
+): { key: string; price: number } | null {
+  if (node.kind !== 'binary' || node.operator !== '*') return null
+  for (const [input, factor] of [
+    [node.left, node.right],
+    [node.right, node.left],
+  ]) {
+    const key = readParamKey(input)
+    const price = nonnegativePriceLiteral(factor)
+    if (key !== null && price !== null) return { key, price }
   }
+  return null
 }
 
 function paramConditionText(condition: ParamComparison): string {
@@ -171,6 +196,17 @@ function tokenTier(
       prices,
       billingUnit: 'request',
       fixedPrice: body.args[0].value,
+    }
+  }
+  if (body.kind === 'call' && body.name === 'fixed') {
+    const perUnit = readPerUnitAmount(body.args[0])
+    if (!perUnit) return null
+    return {
+      label: node.args[0].value,
+      conditions,
+      prices,
+      billingUnit: 'request',
+      perUnit,
     }
   }
   for (const term of flattenBinary(node.args[1], '+')) {
@@ -282,6 +318,14 @@ export function readTokenTierChain(node: ExpressionNode): TokenTier[] | null {
         ...(tier.fixedPrice === undefined
           ? {}
           : { fixedPrice: tier.fixedPrice * multiplier }),
+        ...(tier.perUnit === undefined
+          ? {}
+          : {
+              perUnit: {
+                ...tier.perUnit,
+                price: tier.perUnit.price * multiplier,
+              },
+            }),
         prices: Object.fromEntries(
           Object.entries(tier.prices).map(([key, price]) => [
             key,

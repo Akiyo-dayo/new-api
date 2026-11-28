@@ -93,6 +93,7 @@ export const STATIC_I18N_KEYS = [
   'vLLM API key, or EMPTY if authentication is disabled',
 
   'Price per image',
+  'Price per Anlas',
   'Per image',
   'Audio requests',
   'Text-only requests',

@@ -430,6 +430,13 @@ class BillingRuntime {
     switch (node.name) {
       case 'fixed': {
         const amount = this.numeric(args[0]).value
+        if (!(amount >= 0) || !Number.isFinite(amount * 1_000_000)) {
+          throw new BillingExpressionError({
+            code: 'number',
+            detail: 'fixed price',
+            position: node.start,
+          })
+        }
         this.billingUnit = 'request'
         this.fixedPrice = amount
         return { value: amount * 1_000_000 }

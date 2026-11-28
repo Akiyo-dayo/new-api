@@ -86,6 +86,12 @@ func runProgram(prog *vm.Program, requestRules []RequestRuleTrace, usedVars map[
 			return value
 		},
 		"fixed": func(amount float64) float64 {
+			// A computed amount (see isRequestFactAmount) is only known here. expr.Run
+			// turns this panic into an error, so a bad request fact fails the request
+			// instead of charging a negative or unbounded price.
+			if amount < 0 || math.IsNaN(amount) || math.IsInf(amount*1_000_000, 0) {
+				panic(fmt.Errorf("fixed price %v is not a finite, non-negative amount", amount))
+			}
 			trace.BillingUnit = BillingUnitRequest
 			trace.FixedPrice = &amount
 			return amount * 1_000_000
