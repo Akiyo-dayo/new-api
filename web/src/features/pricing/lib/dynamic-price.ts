@@ -133,6 +133,17 @@ export function getDynamicPriceUnitLabelKey(
 
 const PRIMARY_DYNAMIC_FIELDS = new Set(['inputPrice', 'outputPrice'])
 
+const ANLAS_UNIT_LABEL: Record<string, string> = {
+  en: 'Anlas',
+  zh: '积分',
+  'zh-CN': '积分',
+  'zh-TW': '積分',
+  ja: 'Anlas',
+  fr: 'Anlas',
+  ru: 'Anlas',
+  vi: 'Anlas',
+}
+
 function isTaskPricingTier(tier: DynamicPricingTier): tier is ParsedTaskTier {
   return (
     Object.hasOwn(tier, 'unitPrices') &&
@@ -283,6 +294,26 @@ export function getDynamicPriceEntries(
   options: DynamicPriceOptions
 ): DynamicPriceEntry[] {
   if (!tier) return []
+  if (
+    !isTaskPricingTier(tier) &&
+    tier.billingUnit === 'request' &&
+    tier.perUnit
+  ) {
+    // fixed(param("nai.anlas_v5") * price): show the price per Anlas.
+    return [
+      {
+        key: 'perUnit',
+        field: 'perUnitPrice',
+        label: 'Price per Anlas',
+        shortLabel: 'Price per Anlas',
+        labelKind: 'i18n',
+        value: tier.perUnit.price,
+        formatted: formatTaskUsageUnitPrice(tier.perUnit.price, options),
+        unit: 'count',
+        unitLabel: ANLAS_UNIT_LABEL,
+      },
+    ]
+  }
   if (
     !isTaskPricingTier(tier) &&
     tier.billingUnit === 'request' &&
