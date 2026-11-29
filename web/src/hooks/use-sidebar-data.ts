@@ -25,6 +25,7 @@ import {
   Fingerprint,
   FlaskConical,
   HeartPulse,
+  ImagePlus,
   Key,
   LayoutDashboard,
   Library,
@@ -64,6 +65,12 @@ export function useSidebarData(): SidebarData {
             title: t('Playground'),
             url: '/playground',
             icon: FlaskConical,
+          },
+          {
+            title: t('Image Studio'),
+            url: '/image-studio',
+            configUrls: ['/playground'],
+            icon: ImagePlus,
           },
           {
             title: t('Chat'),
