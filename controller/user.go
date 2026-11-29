@@ -664,6 +664,10 @@ func UpdateUser(c *gin.Context) {
 		common.ApiErrorT(c, "Invalid input {{error}}", map[string]any{"error": err.Error()})
 		return
 	}
+	if updatedUser.RPMLimit != nil && *updatedUser.RPMLimit > setting.MaxModelRequestRPM {
+		common.ApiErrorT(c, "Invalid input {{error}}", map[string]any{"error": fmt.Sprintf("rpm_limit must not exceed %d", setting.MaxModelRequestRPM)})
+		return
+	}
 	originUser, err := model.GetUserById(updatedUser.Id, false)
 	if err != nil {
 		common.ApiError(c, err)
@@ -1429,6 +1433,8 @@ func UpdateUserSetting(c *gin.Context) {
 		UpstreamModelUpdateNotifyEnabled: upstreamModelUpdateNotifyEnabled,
 		AcceptUnsetRatioModel:            req.AcceptUnsetModelRatioModel,
 		RecordIpLog:                      req.RecordIpLog,
+		// 管理员设的 RPM 上限不归用户管：既不能被这里改，也不能被这里清掉。
+		RPMLimit: existingSettings.RPMLimit,
 	}
 
 	// 如果是webhook类型,添加webhook相关设置

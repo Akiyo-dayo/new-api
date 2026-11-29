@@ -7651,6 +7651,25 @@
     "Image details": "Image details",
     "Invalid image studio endpoint": "Invalid image studio endpoint",
     "The provider returned a response that is not JSON": "The provider returned a response that is not JSON",
-    "Image prompt": "Image prompt"
+    "Image prompt": "Image prompt",
+    "RPM Limits": "RPM 制限",
+    "Save RPM limits": "RPM 制限を保存",
+    "Requests per minute for each user. A per-user value set on the user page overrides the group value, and the group value overrides the default. 0 = unlimited. Works independently of the windowed rate limit switch.": "ユーザーごとの 1 分あたりのリクエスト数。ユーザー編集画面で個別に設定した値はグループの値より優先され、グループの値は既定値より優先されます。0 は無制限。期間制限のスイッチとは独立して動作します。",
+    "Default RPM": "既定の RPM",
+    "Applies to groups without their own RPM. 0 = unlimited.": "個別の RPM がないグループに適用されます。0 は無制限。",
+    "Group RPM": "グループ RPM",
+    "The group is the token's group; tokens on auto or a ratio range use the user's own group. Each user is counted separately.": "グループはトークンのグループです。auto や倍率範囲のトークンはユーザー自身のグループを使います。ユーザーごとに個別にカウントします。",
+    "Add group RPM": "グループ RPM を追加",
+    "Edit group RPM": "グループ RPM を編集",
+    "No group RPM limits configured.": "グループ RPM はまだ設定されていません。",
+    "RPM per user": "ユーザーあたり RPM",
+    "Requests each user may send per minute in this group. 0 = unlimited.": "このグループで各ユーザーが 1 分間に送信できるリクエスト数。0 は無制限。",
+    "Enter a whole number": "整数を入力してください",
+    "Must be ≥ 0": "0 以上にしてください",
+    "Must be ≤ 1,000,000": "1,000,000 以下にしてください",
+    "RPM limit": "RPM 上限",
+    "Follow group / default": "グループ / 既定に従う",
+    "Requests per minute for this user in every group, overriding group and default RPM. Empty = follow them, 0 = unlimited.": "このユーザーのすべてのグループでの 1 分あたりのリクエスト上限。グループと既定の RPM より優先されます。空欄はそれらに従い、0 は無制限。",
+    "Enter a whole number between 0 and 1,000,000, or leave empty": "0〜1,000,000 の整数を入力するか、空欄にしてください"
   }
 }

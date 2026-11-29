@@ -641,3 +641,60 @@ func TestManageUserQuotaCacheUsesCommittedIntegerDifference(t *testing.T) {
 		})
 	}
 }
+
+// 单用户 RPM 上限只有管理员能改：管理员编辑用户时可以设置、清除；用户自己保存通知设置时
+// 不能改掉它，也不能把它冲掉（那个接口会整份重建 setting JSON）。
+func TestUserRPMLimitIsAdminOwned(t *testing.T) {
+	db := setupManageUserTestDB(t)
+	require.NoError(t, authz.Init(db))
+	user := model.User{Username: "rpm-owner", Role: common.RoleCommonUser, Group: "default", AffCode: "rpm-owner-aff", AuthVersion: 1, Setting: `{"language":"zh"}`}
+	require.NoError(t, db.Create(&user).Error)
+	createQuotaTestOperator(t, db, common.RoleRootUser)
+
+	adminUpdate := func(body string) *httptest.ResponseRecorder {
+		recorder := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(recorder)
+		c.Request = httptest.NewRequest(http.MethodPut, "/api/user/", strings.NewReader(body))
+		c.Request.Header.Set("Content-Type", "application/json")
+		c.Set("id", 9999)
+		c.Set("role", common.RoleRootUser)
+		UpdateUser(c)
+		return recorder
+	}
+	storedRPM := func() *int {
+		var stored model.User
+		require.NoError(t, db.First(&stored, user.Id).Error)
+		return stored.GetSetting().RPMLimit
+	}
+
+	recorder := adminUpdate(fmt.Sprintf(`{"id":%d,"username":"rpm-owner","group":"default","rpm_limit":10}`, user.Id))
+	require.Contains(t, recorder.Body.String(), `"success":true`)
+	require.NotNil(t, storedRPM())
+	assert.Equal(t, 10, *storedRPM())
+	var stored model.User
+	require.NoError(t, db.First(&stored, user.Id).Error)
+	assert.Equal(t, "zh", stored.GetSetting().Language, "setting the RPM limit must keep the user's other settings")
+
+	recorder = adminUpdate(fmt.Sprintf(`{"id":%d,"username":"rpm-owner","group":"default"}`, user.Id))
+	require.Contains(t, recorder.Body.String(), `"success":true`)
+	require.NotNil(t, storedRPM(), "an edit without rpm_limit leaves it alone")
+	assert.Equal(t, 10, *storedRPM())
+
+	recorder = adminUpdate(fmt.Sprintf(`{"id":%d,"username":"rpm-owner","group":"default","rpm_limit":1000001}`, user.Id))
+	assert.Contains(t, recorder.Body.String(), `"success":false`)
+	assert.Equal(t, 10, *storedRPM())
+
+	selfRecorder := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(selfRecorder)
+	c.Request = httptest.NewRequest(http.MethodPut, "/api/user/setting", strings.NewReader(`{"notify_type":"email","quota_warning_threshold":5,"rpm_limit":0}`))
+	c.Request.Header.Set("Content-Type", "application/json")
+	c.Set("id", user.Id)
+	UpdateUserSetting(c)
+	require.Contains(t, selfRecorder.Body.String(), `"success":true`)
+	require.NotNil(t, storedRPM(), "the user's own settings save must not drop the admin limit")
+	assert.Equal(t, 10, *storedRPM())
+
+	recorder = adminUpdate(fmt.Sprintf(`{"id":%d,"username":"rpm-owner","group":"default","rpm_limit":-1}`, user.Id))
+	require.Contains(t, recorder.Body.String(), `"success":true`)
+	assert.Nil(t, storedRPM(), "a negative value clears the per-user limit")
+}

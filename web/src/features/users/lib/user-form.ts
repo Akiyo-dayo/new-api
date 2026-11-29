@@ -27,11 +27,14 @@ import { quotaUnitsToDollars } from '@/lib/format'
 import { ROLE } from '@/lib/roles'
 
 import { DEFAULT_GROUP } from '../constants'
-import { type UserFormData, type User } from '../types'
+import type { UserFormData, User } from '../types'
 
 // ============================================================================
 // Form Schema
 // ============================================================================
+
+/** Mirrors setting.MaxModelRequestRPM on the backend. */
+const MAX_USER_RPM = 1_000_000
 
 export const userFormSchema = z.object({
   username: z.string().min(1, 'Username is required'),
@@ -41,10 +44,33 @@ export const userFormSchema = z.object({
   quota_dollars: z.number().min(0).optional(),
   group: z.string().optional(),
   remark: z.string().optional(),
+  // Empty = follow the group / default RPM; otherwise a whole number, 0 = unlimited.
+  rpm_limit: z
+    .string()
+    .trim()
+    .refine(
+      (value) =>
+        value === '' || (/^\d+$/.test(value) && Number(value) <= MAX_USER_RPM),
+      'Enter a whole number between 0 and 1,000,000, or leave empty'
+    )
+    .optional(),
   admin_permissions: z
     .record(z.string(), z.record(z.string(), z.boolean()))
     .optional(),
 })
+
+/** Reads the admin-owned per-user RPM out of the user's settings JSON. */
+export function readUserRPMLimit(setting: string | undefined): string {
+  if (!setting) return ''
+  try {
+    const parsed: unknown = JSON.parse(setting)
+    if (typeof parsed !== 'object' || parsed === null) return ''
+    const rpm = (parsed as { rpm_limit?: unknown }).rpm_limit
+    return typeof rpm === 'number' ? String(rpm) : ''
+  } catch {
+    return ''
+  }
+}
 
 export type UserFormValues = z.infer<typeof userFormSchema>
 
@@ -60,6 +86,7 @@ export const USER_FORM_DEFAULT_VALUES: UserFormValues = {
   quota_dollars: 0,
   group: DEFAULT_GROUP,
   remark: '',
+  rpm_limit: '',
   // Filled against the backend catalog at render time; see UsersMutateDrawer.
   admin_permissions: {},
 }
@@ -101,6 +128,8 @@ export function transformFormDataToPayload(
     // For update: quota is adjusted atomically via /api/user/manage, not sent here
     payload.group = data.group
     payload.remark = data.remark || undefined
+    const rpm = data.rpm_limit?.trim() ?? ''
+    payload.rpm_limit = rpm === '' ? -1 : Number(rpm)
     payload.id = userId
   }
 
@@ -121,6 +150,7 @@ export function transformUserToFormDefaults(user: User): UserFormValues {
     quota_dollars: quotaUnitsToDollars(user.quota),
     group: user.group || DEFAULT_GROUP,
     remark: user.remark || '',
+    rpm_limit: readUserRPMLimit(user.setting),
     admin_permissions: user.admin_permissions ?? {},
   }
 }

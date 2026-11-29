@@ -479,6 +479,29 @@ export function UsersMutateDrawer({
 
                   <FormField
                     control={form.control}
+                    name='rpm_limit'
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>{t('RPM limit')}</FormLabel>
+                        <FormControl>
+                          <Input
+                            {...field}
+                            inputMode='numeric'
+                            placeholder={t('Follow group / default')}
+                          />
+                        </FormControl>
+                        <FormDescription>
+                          {t(
+                            'Requests per minute for this user in every group, overriding group and default RPM. Empty = follow them, 0 = unlimited.'
+                          )}
+                        </FormDescription>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+
+                  <FormField
+                    control={form.control}
                     name='remark'
                     render={({ field }) => (
                       <FormItem>

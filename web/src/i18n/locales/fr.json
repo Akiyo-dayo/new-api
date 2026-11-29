@@ -7651,6 +7651,25 @@
     "Image details": "Image details",
     "Invalid image studio endpoint": "Invalid image studio endpoint",
     "The provider returned a response that is not JSON": "The provider returned a response that is not JSON",
-    "Image prompt": "Image prompt"
+    "Image prompt": "Image prompt",
+    "RPM Limits": "Limites RPM",
+    "Save RPM limits": "Enregistrer les limites RPM",
+    "Requests per minute for each user. A per-user value set on the user page overrides the group value, and the group value overrides the default. 0 = unlimited. Works independently of the windowed rate limit switch.": "Requêtes par minute pour chaque utilisateur. Une valeur propre à l'utilisateur, définie sur sa page, prime sur celle du groupe, qui prime sur la valeur par défaut. 0 = illimité. Indépendant de l'interrupteur de limitation par fenêtre.",
+    "Default RPM": "RPM par défaut",
+    "Applies to groups without their own RPM. 0 = unlimited.": "S'applique aux groupes sans RPM propre. 0 = illimité.",
+    "Group RPM": "RPM par groupe",
+    "The group is the token's group; tokens on auto or a ratio range use the user's own group. Each user is counted separately.": "Le groupe est celui du jeton ; les jetons en auto ou sur une plage de ratio utilisent le groupe de l'utilisateur. Chaque utilisateur est compté séparément.",
+    "Add group RPM": "Ajouter un RPM de groupe",
+    "Edit group RPM": "Modifier le RPM du groupe",
+    "No group RPM limits configured.": "Aucune limite RPM de groupe configurée.",
+    "RPM per user": "RPM par utilisateur",
+    "Requests each user may send per minute in this group. 0 = unlimited.": "Requêtes par minute autorisées pour chaque utilisateur dans ce groupe. 0 = illimité.",
+    "Enter a whole number": "Saisissez un nombre entier",
+    "Must be ≥ 0": "Doit être ≥ 0",
+    "Must be ≤ 1,000,000": "Doit être ≤ 1 000 000",
+    "RPM limit": "Limite RPM",
+    "Follow group / default": "Suivre le groupe / la valeur par défaut",
+    "Requests per minute for this user in every group, overriding group and default RPM. Empty = follow them, 0 = unlimited.": "Requêtes par minute pour cet utilisateur dans tous les groupes, prioritaire sur le RPM de groupe et par défaut. Vide = les suivre, 0 = illimité.",
+    "Enter a whole number between 0 and 1,000,000, or leave empty": "Saisissez un entier entre 0 et 1 000 000, ou laissez vide"
   }
 }

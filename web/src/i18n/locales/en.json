@@ -7748,6 +7748,25 @@
     "Image details": "Image details",
     "Invalid image studio endpoint": "Invalid image studio endpoint",
     "The provider returned a response that is not JSON": "The provider returned a response that is not JSON",
-    "Image prompt": "Image prompt"
+    "Image prompt": "Image prompt",
+    "RPM Limits": "RPM Limits",
+    "Save RPM limits": "Save RPM limits",
+    "Requests per minute for each user. A per-user value set on the user page overrides the group value, and the group value overrides the default. 0 = unlimited. Works independently of the windowed rate limit switch.": "Requests per minute for each user. A per-user value set on the user page overrides the group value, and the group value overrides the default. 0 = unlimited. Works independently of the windowed rate limit switch.",
+    "Default RPM": "Default RPM",
+    "Applies to groups without their own RPM. 0 = unlimited.": "Applies to groups without their own RPM. 0 = unlimited.",
+    "Group RPM": "Group RPM",
+    "The group is the token's group; tokens on auto or a ratio range use the user's own group. Each user is counted separately.": "The group is the token's group; tokens on auto or a ratio range use the user's own group. Each user is counted separately.",
+    "Add group RPM": "Add group RPM",
+    "Edit group RPM": "Edit group RPM",
+    "No group RPM limits configured.": "No group RPM limits configured.",
+    "RPM per user": "RPM per user",
+    "Requests each user may send per minute in this group. 0 = unlimited.": "Requests each user may send per minute in this group. 0 = unlimited.",
+    "Enter a whole number": "Enter a whole number",
+    "Must be ≥ 0": "Must be ≥ 0",
+    "Must be ≤ 1,000,000": "Must be ≤ 1,000,000",
+    "RPM limit": "RPM limit",
+    "Follow group / default": "Follow group / default",
+    "Requests per minute for this user in every group, overriding group and default RPM. Empty = follow them, 0 = unlimited.": "Requests per minute for this user in every group, overriding group and default RPM. Empty = follow them, 0 = unlimited.",
+    "Enter a whole number between 0 and 1,000,000, or leave empty": "Enter a whole number between 0 and 1,000,000, or leave empty"
   }
 }
