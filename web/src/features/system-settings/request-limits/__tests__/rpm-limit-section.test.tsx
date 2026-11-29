@@ -138,6 +138,28 @@ test('deleting a group RPM saves the map without it', async () => {
   expect(JSON.parse(body.value)).toEqual({ [GATEWAY]: 10 })
 })
 
+test('a group picked from the dropdown is added with its RPM and saved', async () => {
+  renderSection('{}')
+  fireEvent.click(await screen.findByRole('button', { name: 'Add group RPM' }))
+  const dialog = await screen.findByRole('dialog')
+
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Group Name' }))
+  fireEvent.click(await screen.findByRole('option', { name: GATEWAY }))
+  fireEvent.change(within(dialog).getByLabelText('RPM per user'), {
+    target: { value: '10' },
+  })
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Add' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Save RPM limits' }))
+
+  await waitFor(() => expect(api.put).toHaveBeenCalledTimes(1))
+  const body = vi.mocked(api.put).mock.calls[0][1] as {
+    key: string
+    value: string
+  }
+  expect(body.key).toBe('ModelRequestRPMGroup')
+  expect(JSON.parse(body.value)).toEqual({ [GATEWAY]: 10 })
+})
+
 test.each([
   ['{"a": 10, "b": 0}', true],
   ['', true],

@@ -178,7 +178,6 @@ export function RPMGroupEditor(props: RPMGroupEditorProps) {
             options={groupOptions}
             value={draftGroup}
             onValueChange={(value) => setDraftGroup(value ?? '')}
-            allowCustomValue
             className='w-full'
             placeholder={t('Select a group')}
           />
