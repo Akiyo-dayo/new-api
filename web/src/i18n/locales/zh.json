@@ -7684,6 +7684,25 @@
     "No Anlas used": "不消耗积分",
     "Anlas used": "消耗积分",
     "Price per Anlas": "每积分价格",
-    "Anlas": "积分"
+    "Anlas": "积分",
+    "RPM Limits": "RPM 限流",
+    "Save RPM limits": "保存 RPM 限流",
+    "Requests per minute for each user. A per-user value set on the user page overrides the group value, and the group value overrides the default. 0 = unlimited. Works independently of the windowed rate limit switch.": "按每个用户每分钟的请求数限流。用户编辑页里单独设置的值优先于分组值，分组值优先于默认值。0 表示不限。与上面的窗口限流开关互不影响。",
+    "Default RPM": "默认 RPM",
+    "Applies to groups without their own RPM. 0 = unlimited.": "用于没有单独设置 RPM 的分组。0 表示不限。",
+    "Group RPM": "分组 RPM",
+    "The group is the token's group; tokens on auto or a ratio range use the user's own group. Each user is counted separately.": "分组指令牌所用的分组；auto 或倍率区间令牌按用户自己的分组算。每个用户单独计数。",
+    "Add group RPM": "添加分组 RPM",
+    "Edit group RPM": "编辑分组 RPM",
+    "No group RPM limits configured.": "还没有配置分组 RPM。",
+    "RPM per user": "每用户 RPM",
+    "Requests each user may send per minute in this group. 0 = unlimited.": "每个用户在这个分组里每分钟最多请求的次数。0 表示不限。",
+    "Enter a whole number": "请输入整数",
+    "Must be ≥ 0": "必须 ≥ 0",
+    "Must be ≤ 1,000,000": "必须 ≤ 1,000,000",
+    "RPM limit": "RPM 上限",
+    "Follow group / default": "跟随分组 / 默认",
+    "Requests per minute for this user in every group, overriding group and default RPM. Empty = follow them, 0 = unlimited.": "这个用户在所有分组里每分钟的请求上限，优先于分组和默认 RPM。留空表示跟随它们，0 表示不限。",
+    "Enter a whole number between 0 and 1,000,000, or leave empty": "请输入 0 到 1,000,000 之间的整数，或留空"
   }
 }

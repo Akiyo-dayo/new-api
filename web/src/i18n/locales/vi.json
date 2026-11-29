@@ -7588,6 +7588,25 @@
     "No Anlas used": "Không tốn Anlas",
     "Anlas used": "Anlas tiêu tốn",
     "Price per Anlas": "Giá mỗi Anlas",
-    "Anlas": "Anlas"
+    "Anlas": "Anlas",
+    "RPM Limits": "Giới hạn RPM",
+    "Save RPM limits": "Lưu giới hạn RPM",
+    "Requests per minute for each user. A per-user value set on the user page overrides the group value, and the group value overrides the default. 0 = unlimited. Works independently of the windowed rate limit switch.": "Số yêu cầu mỗi phút cho từng người dùng. Giá trị đặt riêng trên trang người dùng được ưu tiên hơn giá trị nhóm, và giá trị nhóm được ưu tiên hơn mặc định. 0 = không giới hạn. Hoạt động độc lập với công tắc giới hạn theo khung thời gian.",
+    "Default RPM": "RPM mặc định",
+    "Applies to groups without their own RPM. 0 = unlimited.": "Áp dụng cho các nhóm không có RPM riêng. 0 = không giới hạn.",
+    "Group RPM": "RPM theo nhóm",
+    "The group is the token's group; tokens on auto or a ratio range use the user's own group. Each user is counted separately.": "Nhóm là nhóm của token; token auto hoặc theo khoảng tỷ lệ dùng nhóm của chính người dùng. Mỗi người dùng được đếm riêng.",
+    "Add group RPM": "Thêm RPM nhóm",
+    "Edit group RPM": "Sửa RPM nhóm",
+    "No group RPM limits configured.": "Chưa cấu hình giới hạn RPM theo nhóm.",
+    "RPM per user": "RPM mỗi người dùng",
+    "Requests each user may send per minute in this group. 0 = unlimited.": "Số yêu cầu mỗi người dùng được gửi mỗi phút trong nhóm này. 0 = không giới hạn.",
+    "Enter a whole number": "Nhập số nguyên",
+    "Must be ≥ 0": "Phải ≥ 0",
+    "Must be ≤ 1,000,000": "Phải ≤ 1.000.000",
+    "RPM limit": "Giới hạn RPM",
+    "Follow group / default": "Theo nhóm / mặc định",
+    "Requests per minute for this user in every group, overriding group and default RPM. Empty = follow them, 0 = unlimited.": "Số yêu cầu mỗi phút của người dùng này trong mọi nhóm, ưu tiên hơn RPM nhóm và mặc định. Để trống = theo chúng, 0 = không giới hạn.",
+    "Enter a whole number between 0 and 1,000,000, or leave empty": "Nhập số nguyên từ 0 đến 1.000.000, hoặc để trống"
   }
 }

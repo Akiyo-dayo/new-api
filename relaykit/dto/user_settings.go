@@ -16,6 +16,9 @@ type UserSetting struct {
 	SidebarModules                   string  `json:"sidebar_modules,omitempty"`                      // SidebarModules 左侧边栏模块配置
 	BillingPreference                string  `json:"billing_preference,omitempty"`                   // BillingPreference 扣费策略（订阅/钱包）
 	Language                         string  `json:"language,omitempty"`                             // Language 用户语言偏好 (zh, en)
+	// RPMLimit 是管理员给这个用户单独设的每分钟请求数上限，优先于分组和全局设置。
+	// nil 表示没单独设置，0 表示不限。只有管理员能写，用户自己保存设置时必须原样保留。
+	RPMLimit *int `json:"rpm_limit,omitempty"`
 }
 
 var (

@@ -318,6 +318,21 @@ func UpdateOption(c *gin.Context) {
 			common.ApiError(c, err)
 			return
 		}
+	case "ModelRequestRPMGroup":
+		err = setting.CheckModelRequestRPMGroup(option.Value.(string))
+		if err != nil {
+			common.ApiError(c, err)
+			return
+		}
+	case "ModelRequestRPMDefault":
+		rpm, parseErr := strconv.Atoi(option.Value.(string))
+		if parseErr == nil {
+			parseErr = setting.CheckModelRequestRPM(rpm)
+		}
+		if parseErr != nil {
+			common.ApiError(c, parseErr)
+			return
+		}
 	case "AutomaticDisableStatusCodes":
 		_, err = operation_setting.ParseHTTPStatusCodeRanges(option.Value.(string))
 		if err != nil {

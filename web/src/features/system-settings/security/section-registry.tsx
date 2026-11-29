@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { RateLimitSection } from '../request-limits/rate-limit-section'
+import { RPMLimitSection } from '../request-limits/rpm-limit-section'
 import { SSRFSection } from '../request-limits/ssrf-section'
 import { TokenLimitSection } from '../request-limits/token-limit-section'
 import type { SecuritySettings } from '../types'
@@ -41,6 +42,18 @@ const SECURITY_SECTIONS = [
     ),
   },
 
+  {
+    id: 'rpm-limit',
+    titleKey: 'RPM Limits',
+    build: (settings: SecuritySettings) => (
+      <RPMLimitSection
+        defaultValues={{
+          ModelRequestRPMDefault: settings.ModelRequestRPMDefault,
+          ModelRequestRPMGroup: settings.ModelRequestRPMGroup,
+        }}
+      />
+    ),
+  },
   {
     id: 'ssrf',
     titleKey: 'SSRF Protection',

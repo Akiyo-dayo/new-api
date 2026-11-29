@@ -112,6 +112,9 @@ type User struct {
 	LastLoginAt          int64                      `json:"last_login_at" gorm:"default:0;column:last_login_at"`
 	AuthVersion          int64                      `json:"-" gorm:"type:bigint;not null;default:1;column:auth_version"`
 	AdminPermissions     map[string]map[string]bool `json:"admin_permissions,omitempty" gorm:"-:all"`
+	// RPMLimit 只在管理员编辑用户时传入：nil 不动，负数清除单独设置（回到分组/全局），
+	// 0 不限，正数是每分钟请求上限。存放在 Setting JSON 的 rpm_limit 里。
+	RPMLimit *int `json:"rpm_limit,omitempty" gorm:"-:all"`
 }
 
 func (user *User) ToBaseUser() *UserBase {
@@ -913,6 +916,19 @@ func (user *User) EditWithTx(tx *gorm.DB, updatePassword bool) error {
 	current := User{}
 	if err = tx.First(&current, user.Id).Error; err != nil {
 		return err
+	}
+	if newUser.RPMLimit != nil {
+		currentSetting := current.GetSetting()
+		if *newUser.RPMLimit < 0 {
+			currentSetting.RPMLimit = nil
+		} else {
+			currentSetting.RPMLimit = common.GetPointer(*newUser.RPMLimit)
+		}
+		settingBytes, err := common.Marshal(currentSetting)
+		if err != nil {
+			return err
+		}
+		updates["setting"] = string(settingBytes)
 	}
 	authChanged := (updatePassword && current.Password != newUser.Password) || current.Group != newUser.Group
 	if authChanged {

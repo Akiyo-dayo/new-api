@@ -59,6 +59,8 @@ export const userSchema = z.object({
   last_login_at: z.number().optional(),
   DeletedAt: z.any().nullable().optional(),
   remark: z.string().optional(),
+  /** Raw user settings JSON; the admin-owned rpm_limit lives here. */
+  setting: z.string().optional(),
   admin_permissions: z
     .record(z.string(), z.record(z.string(), z.boolean()))
     .optional(),
@@ -125,6 +127,8 @@ export interface UserFormData {
   quota?: number // Only used when updating user
   group?: string // Only used when updating user
   remark?: string // Only used when updating user
+  /** Only used when updating user: -1 clears the per-user RPM, 0 = unlimited. */
+  rpm_limit?: number
   admin_permissions?: AdminPermissionMatrix
 }
 

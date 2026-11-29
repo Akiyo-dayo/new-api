@@ -6,6 +6,7 @@ import (
 	"math"
 	"net/http"
 	"strconv"
+	"sync/atomic"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
@@ -13,6 +14,7 @@ import (
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/i18n"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 
@@ -187,9 +189,80 @@ func modelRequestSucceeded(c *gin.Context) bool {
 	return c.Writer.Status() < 400 && !status.ResponseFailed()
 }
 
+// rpmWindow 是 RPM 限流的统计窗口。
+const rpmWindow = time.Minute
+
+// rpmRedisScript 是 Redis 上的滑动窗口：有序集合里每个成员是一次放行的请求，分数是毫秒时间戳。
+// 超限时返回最早那次请求的时间戳，用来算 Retry-After。
+var rpmRedisScript = redis.NewScript(`
+local key = KEYS[1]
+local now = tonumber(ARGV[1])
+local window = tonumber(ARGV[2])
+local limit = tonumber(ARGV[3])
+redis.call('ZREMRANGEBYSCORE', key, '-inf', now - window)
+if redis.call('ZCARD', key) >= limit then
+  local oldest = redis.call('ZRANGE', key, 0, 0, 'WITHSCORES')
+  return {0, tonumber(oldest[2])}
+end
+redis.call('ZADD', key, now, ARGV[4])
+redis.call('PEXPIRE', key, window)
+return {1, 0}
+`)
+
+var rpmMemoryLimiter common.InMemoryRateLimiter
+var rpmRequestSeq atomic.Uint64
+
+// checkModelRequestRPM 执行 RPM 限流，返回 false 时已经写好 429 响应。
+//
+// 生效规则见 setting.ResolveModelRequestRPM；分组口径和旧的分组窗口限流一致（rateLimitGroup）。
+// 每条规则对每个用户单独计数，所有请求（不论成败）都算一次。
+func checkModelRequestRPM(c *gin.Context) bool {
+	userSetting, _ := common.GetContextKeyType[dto.UserSetting](c, constant.ContextKeyUserSetting)
+	rule := setting.ResolveModelRequestRPM(userSetting.RPMLimit, rateLimitGroup(c))
+	if rule.Limit <= 0 {
+		return true
+	}
+
+	userId := strconv.Itoa(c.GetInt("id"))
+	key := "rpm:" + rule.Scope + ":" + userId
+	retryAfter := time.Duration(0)
+	allowed := true
+	if common.RedisEnabled {
+		now := time.Now().UnixMilli()
+		member := fmt.Sprintf("%d-%d", now, rpmRequestSeq.Add(1))
+		result, err := rpmRedisScript.Run(c.Request.Context(), common.RDB, []string{key}, now, rpmWindow.Milliseconds(), rule.Limit, member).Int64Slice()
+		if err != nil {
+			fmt.Println(common.LogText("failed to check the RPM limit: %s", err.Error()))
+			abortWithOpenAiMessage(c, http.StatusInternalServerError, "rate_limit_check_failed")
+			return false
+		}
+		allowed = result[0] == 1
+		if !allowed {
+			retryAfter = time.Duration(result[1]+rpmWindow.Milliseconds()-now) * time.Millisecond
+		}
+	} else {
+		rpmMemoryLimiter.Init(rpmWindow)
+		allowed = rpmMemoryLimiter.Request(key, rule.Limit, int64(rpmWindow.Seconds()))
+		if !allowed {
+			retryAfter = rpmWindow / time.Duration(rule.Limit)
+		}
+	}
+	if allowed {
+		return true
+	}
+
+	c.Header("Retry-After", strconv.FormatInt(max(1, int64(math.Ceil(retryAfter.Seconds()))), 10))
+	abortWithOpenAiMessage(c, http.StatusTooManyRequests, i18n.T(c, i18n.MsgRateLimitRPMReached, map[string]any{"Max": rule.Limit}))
+	return false
+}
+
 // ModelRequestRateLimit 模型请求限流中间件
 func ModelRequestRateLimit() func(c *gin.Context) {
 	return func(c *gin.Context) {
+		if !checkModelRequestRPM(c) {
+			return
+		}
+
 		// 在每个请求时检查是否启用限流
 		if !setting.ModelRequestRateLimitEnabled {
 			c.Next()

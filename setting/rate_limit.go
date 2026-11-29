@@ -77,6 +77,89 @@ func GetGroupRateLimit(group string) (totalCount, successCount int, found bool) 
 	return limits[0], limits[1], true
 }
 
+// RPM 限流（每分钟请求数）和上面的「N 分钟窗口 总数/成功数」是两套互不干扰的机制：
+// 旧机制只认 ModelRequestRateLimitEnabled 这个开关；RPM 限流没有开关，配了数就生效，
+// 全部留空 / 填 0 就等于没有。
+//
+// 生效值的优先级：用户单独设置 > 分组设置 > 全局默认。0 表示不限。
+// 计数按「规则 + 用户」分开算：同一个用户在分组 A 的计数不会占用分组 B 的额度。
+
+// MaxModelRequestRPM 是单条 RPM 规则允许的上限，防止误填一个天文数字。
+const MaxModelRequestRPM = 1000000
+
+var ModelRequestRPMDefault = 0
+var ModelRequestRPMGroup = map[string]int{}
+var modelRequestRPMMutex sync.RWMutex
+
+func ModelRequestRPMGroup2JSONString() string {
+	modelRequestRPMMutex.RLock()
+	defer modelRequestRPMMutex.RUnlock()
+
+	jsonBytes, err := common.Marshal(ModelRequestRPMGroup)
+	if err != nil {
+		common.SysLog(common.LogText("error marshalling model request RPM groups: %s", err.Error()))
+	}
+	return string(jsonBytes)
+}
+
+// UpdateModelRequestRPMGroupByJSONString 和分组窗口限流一样：先解析到局部 map，
+// 再持写锁整体替换；JSON 坏了就保留上一份。
+func UpdateModelRequestRPMGroupByJSONString(jsonStr string) error {
+	updated := make(map[string]int)
+	if err := common.Unmarshal([]byte(jsonStr), &updated); err != nil {
+		return err
+	}
+
+	modelRequestRPMMutex.Lock()
+	defer modelRequestRPMMutex.Unlock()
+
+	ModelRequestRPMGroup = updated
+	return nil
+}
+
+func CheckModelRequestRPMGroup(jsonStr string) error {
+	groups := make(map[string]int)
+	if err := common.Unmarshal([]byte(jsonStr), &groups); err != nil {
+		return err
+	}
+	for group, rpm := range groups {
+		if err := CheckModelRequestRPM(rpm); err != nil {
+			return fmt.Errorf("group %s: %w", group, err)
+		}
+	}
+	return nil
+}
+
+func CheckModelRequestRPM(rpm int) error {
+	if rpm < 0 || rpm > MaxModelRequestRPM {
+		return fmt.Errorf("RPM must be between 0 and %d, got %d", MaxModelRequestRPM, rpm)
+	}
+	return nil
+}
+
+// RPMRule 是一次请求实际命中的 RPM 规则。Limit 为 0 表示不限。
+// Scope 区分计数桶："user"、"group:<分组>"、"default"。
+type RPMRule struct {
+	Limit int
+	Scope string
+}
+
+// ResolveModelRequestRPM 按「用户单独设置 > 分组设置 > 全局默认」挑出生效的 RPM 规则。
+// userRPM 为 nil 表示该用户没有单独设置。
+func ResolveModelRequestRPM(userRPM *int, group string) RPMRule {
+	if userRPM != nil {
+		return RPMRule{Limit: *userRPM, Scope: "user"}
+	}
+
+	modelRequestRPMMutex.RLock()
+	rpm, found := ModelRequestRPMGroup[group]
+	modelRequestRPMMutex.RUnlock()
+	if found {
+		return RPMRule{Limit: rpm, Scope: "group:" + group}
+	}
+	return RPMRule{Limit: ModelRequestRPMDefault, Scope: "default"}
+}
+
 func CheckModelRequestRateLimitGroup(jsonStr string) error {
 	checkModelRequestRateLimitGroup := make(map[string][2]int)
 	err := common.Unmarshal([]byte(jsonStr), &checkModelRequestRateLimitGroup)
