@@ -7746,6 +7746,7 @@
     "Reuse": "複用",
     "Image details": "圖片詳情",
     "Invalid image studio endpoint": "無效的畫圖介面",
-    "The provider returned a response that is not JSON": "上游返回的不是 JSON"
+    "The provider returned a response that is not JSON": "上游返回的不是 JSON",
+    "Image prompt": "提示詞"
   }
 }

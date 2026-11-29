@@ -136,7 +136,7 @@ describe('image studio', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Portrait/ }))
     await screen.findByText(/No Anlas/)
 
-    fireEvent.change(screen.getByLabelText('Prompt'), {
+    fireEvent.change(screen.getByLabelText('Image prompt'), {
       target: { value: '1girl, night city' },
     })
     fireEvent.change(screen.getByLabelText('Steps'), {
@@ -184,7 +184,7 @@ describe('image studio', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(raw, 402)))
     showStudio()
     await screen.findByText(/No Anlas/)
-    fireEvent.change(screen.getByLabelText('Prompt'), {
+    fireEvent.change(screen.getByLabelText('Image prompt'), {
       target: { value: 'x' },
     })
     fireEvent.click(screen.getByRole('button', { name: /^Generate$/ }))
@@ -216,7 +216,7 @@ describe('image studio', () => {
     fireEvent.change(select, {
       target: { value: 'gemini-nano-banana-2.1@浅夜-AIS' },
     })
-    fireEvent.change(screen.getByLabelText('Prompt'), {
+    fireEvent.change(screen.getByLabelText('Image prompt'), {
       target: { value: 'a red fox' },
     })
     fireEvent.click(screen.getByRole('button', { name: /^Generate$/ }))

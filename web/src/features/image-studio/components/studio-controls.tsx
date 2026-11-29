@@ -201,7 +201,7 @@ export function StudioControls(props: {
       </div>
 
       <div className='space-y-1.5'>
-        <Label htmlFor='studio-prompt'>{t('Prompt')}</Label>
+        <Label htmlFor='studio-prompt'>{t('Image prompt')}</Label>
         <Textarea
           id='studio-prompt'
           rows={5}

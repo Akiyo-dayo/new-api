@@ -7650,6 +7650,7 @@
     "Reuse": "Reuse",
     "Image details": "Image details",
     "Invalid image studio endpoint": "Invalid image studio endpoint",
-    "The provider returned a response that is not JSON": "The provider returned a response that is not JSON"
+    "The provider returned a response that is not JSON": "The provider returned a response that is not JSON",
+    "Image prompt": "Image prompt"
   }
 }
