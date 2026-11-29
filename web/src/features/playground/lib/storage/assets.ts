@@ -62,6 +62,22 @@ export async function loadAsset(
     database.close()
   }
 }
+export async function deleteAsset(session: string, id: string): Promise<void> {
+  const key = assetKey(session, id)
+  const database = await openDatabase()
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const transaction = database.transaction(STORE, 'readwrite')
+      transaction.objectStore(STORE).delete(key)
+      transaction.addEventListener('complete', () => resolve())
+      transaction.addEventListener('error', () =>
+        reject(new Error('Unable to remove attachments'))
+      )
+    })
+  } finally {
+    database.close()
+  }
+}
 export async function deleteSessionAssets(session: string): Promise<void> {
   const prefix = assetKey(session, '')
   const database = await openDatabase()
