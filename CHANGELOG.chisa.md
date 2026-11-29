@@ -5,6 +5,21 @@
 
 ---
 
+## 2026-11-29 · NovelAI 按 Anlas 计费
+
+### 新增
+
+- **NovelAI 计费参数**：计费表达式提到 `nai.` 时，从客户端请求（size、parameters、extra_fields、顶层字段或 multipart 表单）算出 `nai.width/height/pixels/steps/refs/vibes/free/units/anlas_v4/anlas_v5`，在调用上游前定价，不读上游回报。
+- **按积分定价**：`fixed()` 可以填由请求参数算出的金额（如 `param("nai.anlas_v5") * 0.0045`），算式里不能引用 token、用量或出图张数；算出负数或非有效数字时报错且不扣费。
+- 模型广场价目表和按分组定价能显示 Anlas 分档表达式，并给出每积分单价；显示解析器支持 `??`。
+
+### 验证与边界
+
+- Go 计费测试与前端测试通过，在隔离 PostgreSQL 副本中用真实请求核对了预扣与退款。
+- 2026-11-29 已部署到生产（镜像 `…-naibill-03efed8-peranlas`），只有 6 个 NovelAI 模型使用这些表达式。
+
+---
+
 ## 2026-10-19 · 游乐场、模型指纹与可用率看板
 
 ### 新增
