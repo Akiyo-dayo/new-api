@@ -49,7 +49,7 @@ func TestPerAnlasPricingThroughRelayRequest(t *testing.T) {
 			request, err := GetAndValidOpenAIImageRequest(c, relayconstant.RelayModeImagesGenerations)
 			require.NoError(t, err)
 			info := &relaycommon.RelayInfo{Request: request}
-			input, err := ResolveIncomingBillingExprRequestInput(c, info)
+			input, err := ResolveIncomingBillingExprRequestInput(c, info, true)
 			require.NoError(t, err)
 			input, err = ResolveImageBillingRequestInput(c, info, input)
 			require.NoError(t, err)

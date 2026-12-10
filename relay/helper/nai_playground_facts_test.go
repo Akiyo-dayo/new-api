@@ -1,4 +1,4 @@
-package helper
+package helper_test
 
 import (
 	"net/http"
@@ -11,6 +11,7 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
+	"github.com/QuantumNous/new-api/relay/helper"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -50,21 +51,21 @@ func TestNAIFactsSurvivePlaygroundRelay(t *testing.T) {
 	cases := []struct {
 		name  string
 		body  string
-		facts naiFacts
+		facts helper.NAIFactsForTest
 		cost  float64
 		tier  string
 	}{
 		{
 			name:  "free size",
 			body:  `{"model":"nai-diffusion-5-full","group":"default","prompt":"x","n":1,"size":"832x1216","response_format":"b64_json","parameters":{"steps":28,"scale":5,"sampler":"k_euler_ancestral","negative_prompt":"lowres"}}`,
-			facts: naiFacts{Width: 832, Height: 1216, Pixels: 1011712, Steps: 28, Free: true, Units: 20},
+			facts: helper.NAIFactsForTest{Width: 832, Height: 1216, Pixels: 1011712, Steps: 28, Free: true, Units: 20},
 			cost:  50000,
 			tier:  "free",
 		},
 		{
 			name: "large, 40 steps, one reference, two images",
 			body: `{"model":"nai-diffusion-5-full","group":"default","prompt":"x","n":2,"size":"1024x1536","response_format":"b64_json","parameters":{"steps":40,"scale":5,"sampler":"k_euler_ancestral","character_reference":[{"image":"data:image/png;base64,AAAA","description":"style","strength":1}]}}`,
-			facts: naiFacts{Width: 1024, Height: 1536, Pixels: 1572864, Steps: 40, Refs: 1, Units: 41,
+			facts: helper.NAIFactsForTest{Width: 1024, Height: 1536, Pixels: 1572864, Steps: 40, Refs: 1, Units: 41,
 				AnlasV4: 46, AnlasV5: 67},
 			cost: 1400000,
 			tier: "A140",
@@ -86,10 +87,10 @@ func TestNAIFactsSurvivePlaygroundRelay(t *testing.T) {
 				assert.Equal(t, 702, c.GetInt("id"))
 				assert.Equal(t, "default", c.GetString("token_group"))
 
-				request, err := GetAndValidOpenAIImageRequest(c, relayconstant.RelayModeImagesGenerations)
+				request, err := helper.GetAndValidOpenAIImageRequest(c, relayconstant.RelayModeImagesGenerations)
 				require.NoError(t, err)
-				assert.Equal(t, tc.facts, computeNAIFacts(naiFactsSource(c)))
-				cost, trace := naiPriceFor(t, c, &relaycommon.RelayInfo{Request: request})
+				assert.Equal(t, tc.facts, helper.ComputeNAIFactsForTest(c))
+				cost, trace := helper.NAIPriceForTest(t, c, &relaycommon.RelayInfo{Request: request})
 				assert.InDelta(t, tc.cost, cost, 0.001)
 				assert.Equal(t, tc.tier, trace.MatchedTier)
 				c.Status(http.StatusNoContent)

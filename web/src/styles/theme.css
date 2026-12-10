@@ -183,6 +183,9 @@ For commercial licensing, please contact support@quantumnous.com
 }
 
 .dark {
+  /* Native controls follow the theme; Dark Reader also reads this to detect
+     the built-in dark theme. */
+  color-scheme: dark;
   /* Chisa dark mode — warm near-black canvas (湮灭之夜) with a bright
    * crimson primary and gold accents. */
   --background: oklch(0.185 0.008 25);
