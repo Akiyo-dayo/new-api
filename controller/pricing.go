@@ -39,6 +39,16 @@ func filterPricingByUsableGroups(pricing []model.Pricing, usableGroup map[string
 	return filtered
 }
 
+func filterModelStatsByPricing(stats map[string]service.ModelSquareStat, pricing []model.Pricing) map[string]service.ModelSquareStat {
+	filtered := make(map[string]service.ModelSquareStat, len(pricing))
+	for _, item := range pricing {
+		if stat, ok := stats[item.ModelName]; ok {
+			filtered[item.ModelName] = stat
+		}
+	}
+	return filtered
+}
+
 func GetPricing(c *gin.Context) {
 	userGroup := common.GetContextKeyString(c, constant.ContextKeyUserGroup)
 	usableGroup := service.GetUserUsableGroups(userGroup)
@@ -65,7 +75,7 @@ func GetPricing(c *gin.Context) {
 		"supported_endpoint": model.GetSupportedEndpointMap(),
 		"auto_groups":        service.GetUserAutoGroup(userGroup),
 		"group_display":      service.ResolveGroupDisplay(groupRatio),
-		"model_stats":        service.GetModelSquareStats(),
+		"model_stats":        filterModelStatsByPricing(service.GetModelSquareStats(), pricing),
 		"rate_limit":         service.ResolveRateLimitDisplay(usableGroup),
 		"model_order":        service.BuildModelSquareOrder(pricing),
 		"pricing_version":    "a42d372ccf0b5dd13ecf71203521f9d2",

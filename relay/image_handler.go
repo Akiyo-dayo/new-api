@@ -149,7 +149,10 @@ func ImageHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *type
 				return types.NewError(err, types.ErrorCodeConvertRequestFailed, types.ErrOptionWithSkipRetry())
 			}
 
-			beforeOutbound := jsonData
+			var beforeOutbound []byte
+			if isNativeNAI {
+				beforeOutbound = bytes.Clone(jsonData)
+			}
 			if jsonData, newAPIError = requestplugin.Outbound(c, info, jsonData); newAPIError != nil {
 				return newAPIError
 			}
