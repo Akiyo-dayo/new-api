@@ -74,6 +74,13 @@ func classifyEmailVisual(subject, rawContent string) emailVisualMeta {
 		strings.Contains(combined, "邮箱验证") ||
 		strings.Contains(combined, "绑定邮箱"):
 		return emailVisualMeta{badge: "邮箱验证 / VERIFICATION", accent: "#d4943a", isCode: true}
+	case strings.Contains(combined, "quota") ||
+		strings.Contains(combined, "balance") ||
+		strings.Contains(combined, "credit") ||
+		strings.Contains(combined, "额度") ||
+		strings.Contains(combined, "余额") ||
+		strings.Contains(combined, "充值"):
+		return emailVisualMeta{badge: "额度提醒 / QUOTA NOTICE", accent: "#d97706"}
 	case strings.Contains(combined, "security") ||
 		strings.Contains(combined, "安全") ||
 		strings.Contains(combined, "告警") ||
@@ -83,13 +90,6 @@ func classifyEmailVisual(subject, rawContent string) emailVisualMeta {
 		strings.Contains(combined, "disabled") ||
 		strings.Contains(combined, "unavailable"):
 		return emailVisualMeta{badge: "安全与状态告警 / SECURITY ALERT", accent: "#dc2626"}
-	case strings.Contains(combined, "quota") ||
-		strings.Contains(combined, "balance") ||
-		strings.Contains(combined, "credit") ||
-		strings.Contains(combined, "额度") ||
-		strings.Contains(combined, "余额") ||
-		strings.Contains(combined, "充值"):
-		return emailVisualMeta{badge: "额度提醒 / QUOTA NOTICE", accent: "#d97706"}
 	case strings.Contains(combined, "测试") || strings.Contains(combined, "[test"):
 		return emailVisualMeta{badge: "测试通知 / TEST NOTICE", accent: "#3b82f6"}
 	default:
