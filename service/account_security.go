@@ -1,8 +1,6 @@
 package service
 
 import (
-	"fmt"
-	"html"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
@@ -35,7 +33,7 @@ func NotifyAccountSecurityChange(email, event string) error {
 	if email == "" {
 		return nil
 	}
-	subject := common.SystemName + " — Account security notification"
-	content := fmt.Sprintf("<p>Your account security settings have changed: %s.</p><p>If you did not make this change, open your account security settings, revoke other login sessions, and contact your administrator.</p>", html.EscapeString(event))
+	subject := common.SystemName + " — 账号安全通知 / Account Security Notification"
+	content := buildAccountSecurityEmailHTML(event)
 	return common.SendEmail(subject, email, content)
 }

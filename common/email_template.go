@@ -14,16 +14,18 @@ var (
 	taggedCodePattern      = regexp.MustCompile(`(?i)<\s*(?:strong|b|code)[^>]*>\s*([0-9A-Za-z]{4,8})\s*<\s*/\s*(?:strong|b|code)\s*>`)
 	labeledCodePattern     = regexp.MustCompile(`(?i)(?:验证码|verification\s+code|confirm(?:ation)?\s+code|code|コード)[^0-9A-Za-z<]{1,14}(\d{6})\b`)
 	resetLinkPattern       = regexp.MustCompile(`https?://[^\s"'<>]+/user/reset\?[^\s"'<>]+`)
+	walletLinkPattern      = regexp.MustCompile(`https?://[^\s"'<>]+/wallet\b[^\s"'<>]*`)
 	headerCRLFReplacer     = strings.NewReplacer("\r", "", "\n", "")
 	startorchDefaultDomain = "newapi.akiyo.fun"
 	cloudSiblingDomain     = "cloud.akiyo.fun"
 )
 
 type emailVisualMeta struct {
-	badge  string
-	accent string
-	isCode bool
-	isLink bool
+	badge   string
+	accent  string
+	isCode  bool
+	isLink  bool
+	isQuota bool
 }
 
 func formatMIMEHeaderPhrase(name string) string {
@@ -80,7 +82,7 @@ func classifyEmailVisual(subject, rawContent string) emailVisualMeta {
 		strings.Contains(combined, "额度") ||
 		strings.Contains(combined, "余额") ||
 		strings.Contains(combined, "充值"):
-		return emailVisualMeta{badge: "额度提醒 / QUOTA NOTICE", accent: "#d97706"}
+		return emailVisualMeta{badge: "额度提醒 / QUOTA NOTICE", accent: "#d97706", isQuota: true}
 	case strings.Contains(combined, "security") ||
 		strings.Contains(combined, "安全") ||
 		strings.Contains(combined, "告警") ||
@@ -117,8 +119,8 @@ func extractVerificationCode(rawContent string) string {
 	return ""
 }
 
-func extractResetLink(rawContent string) string {
-	raw := resetLinkPattern.FindString(rawContent)
+func extractMatchedURL(rawContent string, pattern *regexp.Regexp) string {
+	raw := pattern.FindString(rawContent)
 	if raw == "" {
 		return ""
 	}
@@ -128,6 +130,14 @@ func extractResetLink(rawContent string) string {
 		return ""
 	}
 	return u.String()
+}
+
+func extractResetLink(rawContent string) string {
+	return extractMatchedURL(rawContent, resetLinkPattern)
+}
+
+func extractWalletLink(rawContent string) string {
+	return extractMatchedURL(rawContent, walletLinkPattern)
 }
 
 func formatEmailBodyFragment(rawContent string) string {
@@ -212,6 +222,18 @@ func RenderBrandedEmailHTML(subject, rawContent string) string {
       <div style="margin-top:22px;text-align:center;">
         <a href="%s" style="display:inline-block;padding:11px 26px;border-radius:10px;background:#151c2c;color:#f9f4ea;text-decoration:none;font-size:13.5px;font-weight:600;border:1px solid #d4943a;">重置密码 / Reset Password</a>
       </div>`, html.EscapeString(link))
+		}
+	}
+	if ctaBlock == "" && meta.isQuota {
+		walletURL := extractWalletLink(trimmed)
+		if walletURL == "" && serverURL != "" {
+			walletURL = serverURL + "/wallet"
+		}
+		if walletURL != "" {
+			ctaBlock = fmt.Sprintf(`
+      <div style="margin-top:22px;text-align:center;">
+        <a href="%s" style="display:inline-block;padding:11px 26px;border-radius:10px;background:#151c2c;color:#f9f4ea;text-decoration:none;font-size:13.5px;font-weight:600;border:1px solid #d4943a;">立即前往充值 / Top Up Now</a>
+      </div>`, html.EscapeString(walletURL))
 		}
 	}
 	if ctaBlock == "" && serverURL != "" {

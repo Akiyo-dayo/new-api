@@ -517,8 +517,13 @@ func checkAndSendQuotaNotify(relayInfo *relaycommon.RelayInfo, quota int, preCon
 		}
 		if quotaTooLow {
 			lang := userSetting.Language
+			remainingStr := logger.FormatQuota(relayInfo.UserQuota)
+			thresholdStr := logger.FormatQuota(threshold)
 			prompt := i18n.Translate(lang, i18n.MsgNotifyQuotaLowTitle)
-			content, values := quotaNotifyContent(lang, userSetting.NotifyType, prompt, logger.FormatQuota(relayInfo.UserQuota))
+			if isEmailNotifyType(userSetting.NotifyType) {
+				prompt = quotaNotifyEmailSubject(false)
+			}
+			content, values := quotaNotifyContent(lang, userSetting.NotifyType, false, prompt, remainingStr, thresholdStr)
 			err := NotifyUser(relayInfo.UserId, relayInfo.UserEmail, relayInfo.UserSetting, dto.NewNotify(dto.NotifyTypeQuotaExceed, prompt, content, values))
 			if err != nil {
 				common.SysError(common.LogText("failed to send quota notify to user %d: %s", relayInfo.UserId, err.Error()))
@@ -549,8 +554,13 @@ func checkAndSendSubscriptionQuotaNotify(relayInfo *relaycommon.RelayInfo) {
 		}
 
 		lang := userSetting.Language
+		remainingStr := logger.FormatQuota(int(remaining))
+		thresholdStr := logger.FormatQuota(threshold)
 		prompt := i18n.Translate(lang, i18n.MsgNotifySubscriptionQuotaLowTitle)
-		content, values := quotaNotifyContent(lang, userSetting.NotifyType, prompt, logger.FormatQuota(int(remaining)))
+		if isEmailNotifyType(userSetting.NotifyType) {
+			prompt = quotaNotifyEmailSubject(true)
+		}
+		content, values := quotaNotifyContent(lang, userSetting.NotifyType, true, prompt, remainingStr, thresholdStr)
 		if err := NotifyUser(relayInfo.UserId, relayInfo.UserEmail, relayInfo.UserSetting, dto.NewNotify(dto.NotifyTypeQuotaExceed, prompt, content, values)); err != nil {
 			common.SysError(common.LogText("failed to send subscription quota notify to user %d: %s", relayInfo.UserId, err.Error()))
 		}
@@ -560,15 +570,18 @@ func checkAndSendSubscriptionQuotaNotify(relayInfo *relaycommon.RelayInfo) {
 // quotaNotifyContent renders a low-quota notice in the user's saved language.
 // Bark and Gotify get plain text; email and webhook get HTML with the top-up
 // link. values stay in the notify payload for webhook receivers.
-func quotaNotifyContent(lang string, notifyType string, prompt string, remaining string) (string, []any) {
+func quotaNotifyContent(lang string, notifyType string, isSubscription bool, prompt string, remaining string, threshold string) (string, []any) {
 	switch notifyType {
 	case dto.NotifyTypeBark:
 		// Bark推送使用简短文本，不支持HTML
 		return i18n.Translate(lang, i18n.MsgNotifyQuotaLowBark, map[string]any{"Prompt": prompt, "Quota": remaining}), []any{prompt, remaining}
 	case dto.NotifyTypeGotify:
 		return i18n.Translate(lang, i18n.MsgNotifyQuotaLowGotify, map[string]any{"Prompt": prompt, "Quota": remaining}), []any{prompt, remaining}
-	default:
+	case dto.NotifyTypeWebhook:
 		topUpLink := PaymentReturnURL("/wallet")
 		return i18n.Translate(lang, i18n.MsgNotifyQuotaLowEmail, map[string]any{"Prompt": prompt, "Quota": remaining, "Link": topUpLink}), []any{prompt, remaining, topUpLink, topUpLink}
+	default:
+		topUpLink := PaymentReturnURL("/wallet")
+		return buildQuotaNotifyEmailHTML(isSubscription, remaining, threshold, topUpLink), []any{prompt, remaining, topUpLink, topUpLink}
 	}
 }

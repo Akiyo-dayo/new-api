@@ -63,3 +63,12 @@ func TestFormatMIMEHeaderPhrase(t *testing.T) {
 	require.True(t, strings.HasPrefix(encoded, "=?UTF-8?B?"))
 	require.True(t, strings.HasSuffix(encoded, "?="))
 }
+
+func TestRenderBrandedEmailHTML_QuotaWalletCTA(t *testing.T) {
+	raw := `<p>您的额度即将用尽</p><p><a href="https://newapi.akiyo.fun/wallet">https://newapi.akiyo.fun/wallet</a></p>`
+	out := RenderBrandedEmailHTML("您的额度即将用尽 / Quota Running Low", raw)
+
+	require.Contains(t, out, "额度提醒 / QUOTA NOTICE")
+	require.Contains(t, out, "立即前往充值 / Top Up Now")
+	require.Contains(t, out, "https://newapi.akiyo.fun/wallet")
+}
