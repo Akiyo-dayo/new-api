@@ -3,6 +3,7 @@ package service
 import (
 	"fmt"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 
 	"github.com/QuantumNous/new-api/relaykit/dto"
@@ -10,6 +11,8 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
+
+var channelAffinityTestSeq atomic.Int64
 
 type channelAffinityStatsFixture struct {
 	ctx        *gin.Context
@@ -20,10 +23,11 @@ type channelAffinityStatsFixture struct {
 
 func buildChannelAffinityStatsFixture(t *testing.T) channelAffinityStatsFixture {
 	t.Helper()
+	seq := channelAffinityTestSeq.Add(1)
 	fixture := channelAffinityStatsFixture{
-		ruleName:   t.Name(),
+		ruleName:   fmt.Sprintf("%s:%d", t.Name(), seq),
 		usingGroup: "default",
-		keyFP:      fmt.Sprintf("fp:%s", t.Name()),
+		keyFP:      fmt.Sprintf("fp:%s:%d", t.Name(), seq),
 	}
 	rec := httptest.NewRecorder()
 	fixture.ctx, _ = gin.CreateTestContext(rec)

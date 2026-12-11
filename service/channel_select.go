@@ -34,12 +34,17 @@ func AppendTaskPluginIdentityFilter(c *gin.Context, pluginKey string) {
 		return
 	}
 	channelTypes, pluginKeys := pinnedTaskPluginIdentities(c, pluginKey)
-	GetChannelConstraints(c).AddFilter(dto.ChannelFilter{
+	filter := dto.ChannelFilter{
 		Kind:                   dto.FilterTaskPluginIdentity,
 		TaskPluginKey:          pluginKey,
 		TaskPluginChannelTypes: channelTypes,
 		TaskPluginKeys:         pluginKeys,
-	})
+	}
+	if c.Request != nil && c.Request.URL != nil {
+		// An ordinary request may run on a plugin channel whose relay routes serve its path.
+		filter.RequestPath = common.NormalizeRelayPath(c.Request.URL.Path)
+	}
+	GetChannelConstraints(c).AddFilter(filter)
 }
 
 type RetryParam struct {
@@ -123,15 +128,13 @@ func (p *RetryParam) ResetRetryNextTry() {
 //	Retry=3: GroupB, priority1 (startRetryIndex=2, priorityRetry=1)
 //	         分组B, 优先级1
 func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, error) {
-	var channel *model.Channel
-	var err error
-	selectGroup := param.TokenGroup
 	userGroup := common.GetContextKeyString(param.Ctx, constant.ContextKeyUserGroup)
 	filters := GetChannelConstraints(param.Ctx).Filters
+	affinityRetryOffset := param.Ctx.GetInt(ginKeyChannelAffinityRetryOffset)
 
 	if ratioRange, isRatioRange, rangeErr := ratio_setting.ParseTokenGroupRatioRange(param.TokenGroup); isRatioRange {
 		if rangeErr != nil {
-			return nil, selectGroup, rangeErr
+			return nil, param.TokenGroup, rangeErr
 		}
 		return selectRatioRangeChannel(param, ratioRange, userGroup)
 	}
@@ -139,7 +142,7 @@ func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, 
 	if param.TokenGroup == "auto" {
 		autoGroups := GetRequestAutoGroups(param.Ctx, userGroup)
 		if len(autoGroups) == 0 {
-			return nil, selectGroup, errors.New("auto groups is not enabled")
+			return nil, param.TokenGroup, errors.New("auto groups is not enabled")
 		}
 
 		// startGroupIndex: the group index to start searching from
@@ -153,22 +156,23 @@ func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, 
 			}
 		}
 
-		if hit, hitGroup := selectGroupSequence(param, autoGroups, startGroupIndex, crossGroupRetry); hit != nil {
-			channel = hit
-			selectGroup = hitGroup
+		hit, hitGroup, lookupErr := selectGroupSequence(param, autoGroups, startGroupIndex, crossGroupRetry)
+		if hit != nil {
+			return hit, hitGroup, nil
 		}
-	} else {
-		channel, err = model.GetRandomSatisfiedChannel(
-			param.TokenGroup,
-			param.ModelName,
-			param.GetRetry(),
-			filters,
-		)
-		if err != nil {
-			return nil, param.TokenGroup, err
-		}
+		return nil, param.TokenGroup, lookupErr
 	}
-	return channel, selectGroup, nil
+
+	channel, err := model.GetRandomSatisfiedChannel(
+		param.TokenGroup,
+		param.ModelName,
+		max(param.GetRetry()-affinityRetryOffset, 0),
+		filters,
+	)
+	if err != nil {
+		return nil, param.TokenGroup, err
+	}
+	return channel, param.TokenGroup, nil
 }
 
 // selectRatioRangeChannel 处理 ratio:<下界>-<上界> 这种倍率区间令牌。
@@ -190,12 +194,21 @@ func selectRatioRangeChannel(param *RetryParam, ratioRange ratio_setting.RatioRa
 		// 先剔除没有该模型可用渠道的分组：轮询取模必须落在真会被命中的分组上，
 		// 否则起点经常落到空分组再顺延，同价分组的命中次数会明显失衡。
 		available := make([]UserGroupRatio, 0, len(candidates))
+		var lookupErr error
+		filters := GetChannelConstraints(param.Ctx).Filters
 		for _, candidate := range candidates {
-			if probe, _ := model.GetRandomSatisfiedChannel(candidate.Group, param.ModelName, 0, GetChannelConstraints(param.Ctx).Filters); probe != nil {
+			probe, groupErr := model.GetRandomSatisfiedChannel(candidate.Group, param.ModelName, 0, filters)
+			if groupErr != nil {
+				lookupErr = groupErr
+			}
+			if groupErr == nil && probe != nil {
 				available = append(available, candidate)
 			}
 		}
 		if len(available) == 0 {
+			if lookupErr != nil {
+				return nil, param.TokenGroup, lookupErr
+			}
 			return nil, param.TokenGroup, fmt.Errorf("倍率区间 %s 内没有模型 %s 的可用渠道", ratioRange, param.ModelName)
 		}
 
@@ -212,7 +225,10 @@ func selectRatioRangeChannel(param *RetryParam, ratioRange ratio_setting.RatioRa
 
 	// 区间令牌恒定允许跨分组重试：用户填区间时已经明确接受了区间内的任何价格，
 	// 便宜的那层调不通却不让降级，等于把令牌的可用性砍到只剩最便宜的一层。
-	channel, selectGroup := selectGroupSequence(param, groups, startIndex, true)
+	channel, selectGroup, lookupErr := selectGroupSequence(param, groups, startIndex, true)
+	if lookupErr != nil {
+		return nil, param.TokenGroup, lookupErr
+	}
 	if channel == nil {
 		return nil, param.TokenGroup, fmt.Errorf("倍率区间 %s 内没有模型 %s 的可用渠道", ratioRange, param.ModelName)
 	}
@@ -223,37 +239,48 @@ func pinnedTaskPluginIdentities(c *gin.Context, expected string) ([]int, []strin
 	if c == nil || expected == "" {
 		return nil, nil
 	}
+	// A shared host endpoint and a native route several plugins declare both
+	// admit a channel of any candidate.
+	var generation *jsplugin.RoutingGeneration
+	var candidates []*jsplugin.LoadedPlugin
 	if value, exists := c.Get(jsplugin.ContextKeyPinnedEndpoint); exists {
-		pinned, ok := value.(jsplugin.PinnedEndpoint)
-		if ok && pinned.Generation != nil && len(pinned.Candidates) > 1 {
-			expectedFound := false
-			channelTypes := make([]int, 0, len(pinned.Candidates))
-			pluginKeys := make([]string, 0, len(pinned.Candidates))
-			seen := make(map[int]struct{}, len(pinned.Candidates))
+		if pinned, ok := value.(jsplugin.PinnedEndpoint); ok && len(pinned.Candidates) > 1 {
+			generation = pinned.Generation
 			for _, candidate := range pinned.Candidates {
-				if candidate.Plugin == nil {
+				candidates = append(candidates, candidate.Plugin)
+			}
+		}
+	} else if value, exists := c.Get(jsplugin.ContextKeyPinnedRoute); exists {
+		if pinned, ok := value.(jsplugin.PinnedRoute); ok && len(pinned.Candidates) > 1 {
+			generation = pinned.Generation
+			for _, candidate := range pinned.Candidates {
+				candidates = append(candidates, candidate.Plugin)
+			}
+		}
+	}
+	if generation != nil {
+		expectedFound := false
+		channelTypes := make([]int, 0, len(candidates))
+		pluginKeys := make([]string, 0, len(candidates))
+		seen := make(map[int]struct{}, len(candidates))
+		for _, candidate := range candidates {
+			if candidate == nil {
+				continue
+			}
+			if candidate.Meta.Key == expected {
+				expectedFound = true
+			}
+			pluginKeys = append(pluginKeys, candidate.Meta.Key)
+			for _, channelType := range candidate.Meta.ChannelTypes {
+				if _, duplicate := seen[channelType]; duplicate {
 					continue
 				}
-				if candidate.Plugin.Meta.Key == expected {
-					expectedFound = true
-				}
-				pluginKeys = append(pluginKeys, candidate.Plugin.Meta.Key)
-				for _, channelType := range candidate.Plugin.Meta.ChannelTypes {
-					if channelType == 0 || channelType == constant.ChannelTypeTaskPlugin {
-						continue
-					}
-					if _, duplicate := seen[channelType]; duplicate {
-						continue
-					}
-					if plugin, indexed := pinned.Generation.GetByChannelType(channelType); indexed && plugin == candidate.Plugin {
-						seen[channelType] = struct{}{}
-						channelTypes = append(channelTypes, channelType)
-					}
-				}
+				seen[channelType] = struct{}{}
+				channelTypes = append(channelTypes, channelType)
 			}
-			if expectedFound {
-				return channelTypes, pluginKeys
-			}
+		}
+		if expectedFound {
+			return channelTypes, pluginKeys
 		}
 	}
 	value, exists := c.Get(jsplugin.ContextKeyPinnedPlugin)
@@ -285,8 +312,7 @@ type ChannelSelectError struct {
 	// FilterKind and Channel identify a candidate rejected by request filters.
 	FilterKind dto.ChannelFilterKind
 	Channel    *model.Channel
-	// NoAvailableChannel marks the "no channel for this group and model"
-	// outcome so the distributor can name the claiming task plugin.
+	// NoAvailableChannel lets the distributor log any plugins claiming the model.
 	NoAvailableChannel bool
 }
 
@@ -369,7 +395,24 @@ func SelectChannelForRequest(c *gin.Context, modelName string, retry *RetryParam
 
 	if channel == nil {
 		var err error
+		var configured bool
 		channel, selectGroup, err = CacheGetRandomSatisfiedChannel(retry)
+		if channel == nil && err == nil {
+			groups := []string{usingGroup}
+			userGroup := common.GetContextKeyString(c, constant.ContextKeyUserGroup)
+			if usingGroup == "auto" {
+				groups = GetRequestAutoGroups(c, userGroup)
+			} else if ratioRange, isRatioRange, rangeErr := ratio_setting.ParseTokenGroupRatioRange(usingGroup); isRatioRange && rangeErr == nil {
+				candidates := GetUserGroupsInRatioRange(userGroup, ratioRange)
+				groups = make([]string, 0, len(candidates))
+				for _, candidate := range candidates {
+					groups = append(groups, candidate.Group)
+				}
+			}
+			if len(groups) > 0 {
+				configured, err = model.IsModelConfiguredForGroups(groups, modelName)
+			}
+		}
 		if err != nil {
 			showGroup := usingGroup
 			if usingGroup == "auto" {
@@ -381,8 +424,12 @@ func SelectChannelForRequest(c *gin.Context, modelName string, retry *RetryParam
 			}
 		}
 		if channel == nil {
+			status, messageID := http.StatusNotFound, i18n.MsgDistributorModelNotFound
+			if configured {
+				status, messageID = http.StatusServiceUnavailable, i18n.MsgDistributorNoAvailableChannel
+			}
 			return nil, selectGroup, &ChannelSelectError{
-				StatusCode: http.StatusServiceUnavailable, Code: types.ErrorCodeModelNotFound, MessageID: i18n.MsgDistributorNoAvailableChannel,
+				StatusCode: status, Code: types.ErrorCodeModelNotFound, MessageID: messageID,
 				Params: map[string]any{"Group": usingGroup, "Model": modelName}, NoAvailableChannel: true,
 			}
 		}
@@ -434,26 +481,33 @@ func buildRatioRangeGroupOrder(modelName string, candidates []UserGroupRatio) []
 }
 
 // selectGroupSequence 按给定顺序在多个分组之间依次找可用渠道，并维护跨分组重试所需的
-// ContextKeyAutoGroupIndex 顺延状态。命中时通过 ContextKeyAutoGroup 下发真正用于计费的
-// 分组；走到列表末尾仍未命中则返回 (nil, "")。
+// ContextKeyAutoGroupIndex 顺延状态与渠道亲和重试偏移。命中时通过 ContextKeyAutoGroup
+// 下发真正用于计费的分组；走到列表末尾仍未命中则返回 (nil, "", lookupErr)。
 //
 // auto 分组和倍率区间令牌共用这套顺延：两者的差别只在「候选顺序怎么排」——auto 按
 // AutoGroups 的配置顺序，区间令牌按价格分层加同价轮询。
-func selectGroupSequence(param *RetryParam, groups []string, startIndex int, crossGroupRetry bool) (*model.Channel, string) {
+func selectGroupSequence(param *RetryParam, groups []string, startIndex int, crossGroupRetry bool) (*model.Channel, string, error) {
+	filters := GetChannelConstraints(param.Ctx).Filters
+	affinityRetryOffset := param.Ctx.GetInt(ginKeyChannelAffinityRetryOffset)
+	// A later group can still serve the model after an earlier lookup fails.
+	var lookupErr error
 	for i := startIndex; i < len(groups); i++ {
 		group := groups[i]
 		// Calculate priorityRetry for current group
 		// 计算当前分组的 priorityRetry
-		priorityRetry := param.GetRetry()
-		// If moved to a new group, reset priorityRetry
-		// 如果切换到新分组，重置 priorityRetry
+		groupRetry := param.GetRetry()
+		// A new group starts from its highest priority without the affinity offset.
 		if i > startIndex {
-			priorityRetry = 0
+			groupRetry = 0
 		}
+		priorityRetry := max(groupRetry-affinityRetryOffset, 0)
 		logger.LogDebug(param.Ctx, "Selecting group: %s, priorityRetry: %d", group, priorityRetry)
 
-		channel, _ := model.GetRandomSatisfiedChannel(group, param.ModelName, priorityRetry, GetChannelConstraints(param.Ctx).Filters)
-		if channel == nil {
+		candidate, groupErr := model.GetRandomSatisfiedChannel(group, param.ModelName, priorityRetry, filters)
+		if groupErr != nil {
+			lookupErr = groupErr
+		}
+		if groupErr != nil || candidate == nil {
 			// Current group has no available channel for this model, try next group
 			// 当前分组没有该模型的可用渠道，尝试下一个分组
 			logger.LogDebug(param.Ctx, "No available channel in group %s for model %s at priorityRetry %d, trying next group", group, param.ModelName, priorityRetry)
@@ -463,6 +517,8 @@ func selectGroupSequence(param *RetryParam, groups []string, startIndex int, cro
 			// Reset retry counter so outer loop can continue for next group
 			// 重置重试计数器，以便外层循环可以为下一个分组继续
 			param.SetRetry(0)
+			affinityRetryOffset = 0
+			param.Ctx.Set(ginKeyChannelAffinityRetryOffset, 0)
 			continue
 		}
 		common.SetContextKey(param.Ctx, constant.ContextKeyAutoGroup, group)
@@ -470,25 +526,26 @@ func selectGroupSequence(param *RetryParam, groups []string, startIndex int, cro
 
 		// Prepare state for next retry
 		// 为下一次重试准备状态
-		if crossGroupRetry && priorityRetry >= common.RetryTimes {
+		if crossGroupRetry && groupRetry >= common.RetryTimes {
 			// Current group has exhausted all retries, prepare to switch to next group
 			// This request still uses current group, but next retry will use next group
 			// 当前分组已用完所有重试次数，准备切换到下一个分组
 			// 本次请求仍使用当前分组，但下次重试将使用下一个分组
-			logger.LogDebug(param.Ctx, "Current group %s retries exhausted (priorityRetry=%d >= RetryTimes=%d), preparing switch to next group for next retry", group, priorityRetry, common.RetryTimes)
+			logger.LogDebug(param.Ctx, "Current group %s retries exhausted (groupRetry=%d >= RetryTimes=%d), preparing switch to next group for next retry", group, groupRetry, common.RetryTimes)
 			common.SetContextKey(param.Ctx, constant.ContextKeyAutoGroupIndex, i+1)
 			// Reset retry counter so outer loop can continue for next group
 			// 重置重试计数器，以便外层循环可以为下一个分组继续
 			param.SetRetry(0)
 			param.ResetRetryNextTry()
+			param.Ctx.Set(ginKeyChannelAffinityRetryOffset, 0)
 		} else {
 			// Stay in current group, save current state
 			// 保持在当前分组，保存当前状态
 			common.SetContextKey(param.Ctx, constant.ContextKeyAutoGroupIndex, i)
 		}
-		return channel, group
+		return candidate, group, nil
 	}
-	return nil, ""
+	return nil, "", lookupErr
 }
 
 // ResolveChannelBillingGroup 把 auto / ratio:<下界>-<上界> 这种伪分组回推成一个真实分组。

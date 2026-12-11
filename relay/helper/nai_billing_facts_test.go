@@ -60,7 +60,7 @@ const naiTestExpr = `(param("nai.anlas_v5") <= 0 ? tier("free", fixed(0.05)) : p
 func naiPriceFor(t *testing.T, c *gin.Context, info *relaycommon.RelayInfo) (float64, billingexpr.TraceResult) {
 	t.Helper()
 	require.True(t, exprUsesNAIFacts(naiTestExpr))
-	input, err := ResolveIncomingBillingExprRequestInput(c, info)
+	input, err := ResolveIncomingBillingExprRequestInput(c, info, true)
 	require.NoError(t, err)
 	input, err = ResolveImageBillingRequestInput(c, info, input)
 	require.NoError(t, err)
@@ -136,7 +136,7 @@ func TestNAIFactsChatBodyCannotSpoofFacts(t *testing.T) {
 	c.Set(common.KeyRequestBody, body)
 	info := &relaycommon.RelayInfo{RequestHeaders: map[string]string{"Content-Type": "application/json"}}
 
-	input, err := ResolveIncomingBillingExprRequestInput(c, info)
+	input, err := ResolveIncomingBillingExprRequestInput(c, info, true)
 	require.NoError(t, err)
 	input, err = withNAIFacts(c, input)
 	require.NoError(t, err)

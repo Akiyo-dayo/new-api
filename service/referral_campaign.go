@@ -11,7 +11,7 @@ import (
 )
 
 func prepareReferralRequest(info *relaycommon.RelayInfo) bool {
-	if info == nil || info.RequestId == "" || info.BillingSource == BillingSourceSubscription || info.TaskRelayInfo != nil {
+	if model.DB == nil || info == nil || info.RequestId == "" || info.BillingSource == BillingSourceSubscription || info.TaskRelayInfo != nil {
 		return false
 	}
 	ready, err := model.PrepareReferralSpend(info.UserId, "request:"+info.RequestId)
