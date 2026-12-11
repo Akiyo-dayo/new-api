@@ -27,6 +27,10 @@ import { CHANNEL_STATUS } from '../constants'
 import { isTagAggregateRow, parseGroupsList } from '../lib'
 import type { Channel } from '../types'
 import { ChannelRowActionsLayoutContext } from './channel-row-actions-context'
+import {
+  formatSuccessRateWindowLabel,
+  useChannelSuccessRate,
+} from './channel-success-rate'
 import { useChannels } from './channels-provider'
 
 const SENSITIVE_MASK = '••••'
@@ -50,6 +54,7 @@ function ChannelCardComponent({
 }) {
   const { t } = useTranslation()
   const { sensitiveVisible } = useChannels()
+  const { windowHours } = useChannelSuccessRate()
   const isTagRow = isTagAggregateRow(row.original)
   const cells = row.getAllCells()
 
@@ -72,6 +77,7 @@ function ChannelCardComponent({
   const priorityCell = renderCell('priority')
   const weightCell = renderCell('weight')
   const balanceCell = renderCell('balance')
+  const successRateCell = renderCell('success_rate')
   const responseCell = renderCell('response_time')
   const testCell = renderCell('test_time')
 
@@ -129,8 +135,8 @@ function ChannelCardComponent({
               <span className={labelClass}>{t('Weight')}</span>
               {weightCell}
             </div>
-            <dl className='col-span-3 grid grid-cols-subgrid gap-y-1'>
-              <div className='row-span-2 grid min-w-0 grid-rows-subgrid'>
+            <dl className='col-span-3 grid grid-cols-2 gap-x-4 gap-y-2.5'>
+              <div className='flex min-w-0 flex-col gap-1'>
                 <dt className={labelClass}>{t('Used / Remaining')}</dt>
                 <dd className='min-w-0 text-sm tabular-nums [&_[data-slot=status-badge]]:!ml-0 [&>div]:ml-0 [&>div]:flex-wrap [&>div]:gap-x-3'>
                   {balanceCell ?? (
@@ -138,7 +144,18 @@ function ChannelCardComponent({
                   )}
                 </dd>
               </div>
-              <div className='row-span-2 grid min-w-0 grid-rows-subgrid'>
+              <div className='flex min-w-0 flex-col gap-1'>
+                <dt className={labelClass}>
+                  {t('Success Rate')} (
+                  {formatSuccessRateWindowLabel(windowHours)})
+                </dt>
+                <dd className='min-w-0 text-sm tabular-nums [&_[data-slot=status-badge]]:!ml-0'>
+                  {successRateCell ?? (
+                    <span className='text-muted-foreground'>-</span>
+                  )}
+                </dd>
+              </div>
+              <div className='flex min-w-0 flex-col gap-1'>
                 <dt className={labelClass}>{t('Response')}</dt>
                 <dd className='min-w-0 text-sm tabular-nums [&_[data-slot=status-badge]]:!ml-0'>
                   {responseCell ?? (
@@ -146,7 +163,7 @@ function ChannelCardComponent({
                   )}
                 </dd>
               </div>
-              <div className='row-span-2 grid min-w-0 grid-rows-subgrid'>
+              <div className='flex min-w-0 flex-col gap-1'>
                 <dt className={labelClass}>{t('Last Tested')}</dt>
                 <dd className='min-w-0 text-sm [&_[data-slot=status-badge]]:!ml-0'>
                   {testCell ?? <span className='text-muted-foreground'>-</span>}

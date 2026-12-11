@@ -8220,6 +8220,10 @@
     "Width": "Width",
     "Height": "Height",
     "Plugin routes": "Маршруты плагина",
-    "{{on}} of {{total}} on": "Включено {{on}} из {{total}}"
+    "{{on}} of {{total}} on": "Включено {{on}} из {{total}}",
+    "Error logging is disabled; channel failure counts are not recorded.": "Журналирование ошибок отключено; количество сбоев канала не записывается.",
+    "Last Success": "Последний успех",
+    "Last Error": "Последняя ошибка",
+    "Success rate window": "Окно расчёта успешности"
   }
 }

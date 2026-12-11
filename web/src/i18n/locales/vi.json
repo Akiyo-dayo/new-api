@@ -8220,6 +8220,10 @@
     "Width": "Width",
     "Height": "Height",
     "Plugin routes": "Tuyến của plugin",
-    "{{on}} of {{total}} on": "Đã bật {{on}}/{{total}}"
+    "{{on}} of {{total}} on": "Đã bật {{on}}/{{total}}",
+    "Error logging is disabled; channel failure counts are not recorded.": "Ghi nhật ký lỗi đang tắt; số lần lỗi của kênh không được ghi nhận.",
+    "Last Success": "Thành công gần nhất",
+    "Last Error": "Lỗi gần nhất",
+    "Success rate window": "Khoảng thời gian tỷ lệ thành công"
   }
 }

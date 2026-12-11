@@ -265,6 +265,30 @@ export interface CopyChannelResponse {
   }
 }
 
+export interface ChannelSuccessRate {
+  success: number
+  errors: number
+  /** Percentage from 0 to 100. */
+  success_rate: number
+  /** Unix seconds, 0 when absent in the lookback window. */
+  last_success_at: number
+  /** Unix seconds, 0 when absent in the lookback window. */
+  last_error_at: number
+}
+
+export interface ChannelSuccessRatesData {
+  window_hours: number
+  error_log_enabled: boolean
+  generated_at: number
+  channels: Record<string, ChannelSuccessRate>
+}
+
+export interface ChannelSuccessRatesResponse {
+  success: boolean
+  message?: string
+  data: ChannelSuccessRatesData
+}
+
 // ============================================================================
 // Multi-Key Management Types
 // ============================================================================

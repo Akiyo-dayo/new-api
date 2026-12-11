@@ -39,6 +39,7 @@ import type {
   Channel,
   ChannelBalanceResponse,
   ChannelOpsResponse,
+  ChannelSuccessRatesData,
   ChannelTestResponse,
   CopyChannelParams,
   CopyChannelResponse,
@@ -232,6 +233,23 @@ export async function getChannelOps(
     })
   )
   return res.data
+}
+
+export async function getChannelSuccessRates(
+  hours = 24,
+  refresh = false
+): Promise<ChannelSuccessRatesData> {
+  const response = await api.get<{
+    success: boolean
+    data: ChannelSuccessRatesData
+    message?: string
+  }>(
+    '/api/channel/success_rates',
+    channelActionConfig({
+      params: refresh ? { hours, refresh: 1 } : { hours },
+    })
+  )
+  return requireServerSuccess(response.data).data
 }
 
 export async function getChannelDefaultBaseURLs(): Promise<

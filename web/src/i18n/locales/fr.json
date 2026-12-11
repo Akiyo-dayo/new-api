@@ -8220,6 +8220,10 @@
     "Width": "Width",
     "Height": "Height",
     "Plugin routes": "Routes du plugin",
-    "{{on}} of {{total}} on": "{{on}} sur {{total}} activées"
+    "{{on}} of {{total}} on": "{{on}} sur {{total}} activées",
+    "Error logging is disabled; channel failure counts are not recorded.": "La journalisation des erreurs est désactivée ; les échecs du canal ne sont pas enregistrés.",
+    "Last Success": "Dernier succès",
+    "Last Error": "Dernière erreur",
+    "Success rate window": "Fenêtre du taux de succès"
   }
 }

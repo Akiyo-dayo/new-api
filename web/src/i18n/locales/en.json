@@ -8317,6 +8317,10 @@
     "Zhipu V4": "Zhipu V4",
     "Zoom": "Zoom",
     "Plugin routes": "Plugin routes",
-    "{{on}} of {{total}} on": "{{on}} of {{total}} on"
+    "{{on}} of {{total}} on": "{{on}} of {{total}} on",
+    "Error logging is disabled; channel failure counts are not recorded.": "Error logging is disabled; channel failure counts are not recorded.",
+    "Last Success": "Last Success",
+    "Last Error": "Last Error",
+    "Success rate window": "Success rate window"
   }
 }

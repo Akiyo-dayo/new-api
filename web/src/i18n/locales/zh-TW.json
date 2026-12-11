@@ -8316,6 +8316,10 @@
     "Zhipu V4": "智譜 V4",
     "Zoom": "縮放",
     "Plugin routes": "外掛路由",
-    "{{on}} of {{total}} on": "已開啟 {{on}}/{{total}}"
+    "{{on}} of {{total}} on": "已開啟 {{on}}/{{total}}",
+    "Error logging is disabled; channel failure counts are not recorded.": "未開啟錯誤日誌，渠道失敗次數不會被記錄。",
+    "Last Success": "最近成功",
+    "Last Error": "最近失敗",
+    "Success rate window": "成功率統計視窗"
   }
 }
