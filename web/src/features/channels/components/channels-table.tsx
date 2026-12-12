@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { getRouteApi } from '@tanstack/react-router'
 import type {
   ColumnFiltersState,
@@ -41,6 +41,13 @@ import {
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
@@ -52,7 +59,12 @@ import { requireServerSuccess } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
 
-import { getChannels, searchChannels, getGroups } from '../api'
+import {
+  getChannels,
+  getChannelSuccessRates,
+  searchChannels,
+  getGroups,
+} from '../api'
 import {
   DEFAULT_PAGE_SIZE,
   CHANNEL_STATUS,
@@ -76,6 +88,15 @@ import {
   ChannelPriorityStatus,
 } from './channel-priority-controls'
 import { ChannelPriorityDropHint } from './channel-priority-drop-hint'
+import {
+  CHANNEL_SUCCESS_RATE_WINDOWS,
+  ChannelSuccessRateContext,
+  formatSuccessRateWindowLabel,
+  isChannelSuccessRateWindow,
+  readStoredSuccessRateWindow,
+  writeStoredSuccessRateWindow,
+  type ChannelSuccessRateWindow,
+} from './channel-success-rate'
 import { ChannelTypeLogo } from './channel-type-badge'
 import { useChannelsColumns } from './channels-columns'
 import { useChannels } from './channels-provider'
@@ -104,6 +125,9 @@ function isDisabledChannelRow(channel: Channel) {
 
 export function ChannelsTable() {
   const { t } = useTranslation()
+  const queryClient = useQueryClient()
+  const [successRateHours, setSuccessRateHours] =
+    useState<ChannelSuccessRateWindow>(readStoredSuccessRateWindow)
   const {
     enableTagMode,
     sorting,
@@ -214,6 +238,41 @@ export function ChannelsTable() {
     if (pagination.pageIndex > 0) {
       onPaginationChange({ ...pagination, pageIndex: 0 })
     }
+  }
+
+  // Fetch per-channel success rates independently so log aggregation never blocks channel CRUD.
+  const successRatesQuery = useQuery({
+    queryKey: channelsQueryKeys.successRates(successRateHours),
+    queryFn: () => getChannelSuccessRates(successRateHours),
+    staleTime: 60 * 1000,
+    retry: false,
+  })
+
+  const successRateContext = useMemo(
+    () => ({
+      channels: successRatesQuery.data?.channels ?? {},
+      windowHours: successRateHours,
+      errorLogEnabled: successRatesQuery.data?.error_log_enabled ?? true,
+    }),
+    [successRatesQuery.data, successRateHours]
+  )
+
+  const handleSuccessRateWindowChange = (value: string | null) => {
+    const parsed = Number(value)
+    if (!isChannelSuccessRateWindow(parsed)) return
+    setSuccessRateHours(parsed)
+    writeStoredSuccessRateWindow(parsed)
+  }
+
+  const handleRefresh = () => {
+    void refetch()
+    void queryClient
+      .fetchQuery({
+        queryKey: channelsQueryKeys.successRates(successRateHours),
+        queryFn: () => getChannelSuccessRates(successRateHours, true),
+        staleTime: 0,
+      })
+      .catch(() => {})
   }
 
   // Fetch groups for filter
@@ -502,6 +561,7 @@ export function ChannelsTable() {
 
   return (
     <ChannelPriorityContext.Provider value={dragControls}>
+      <ChannelSuccessRateContext.Provider value={successRateContext}>
       {priorityActionContainer &&
         createPortal(
           <ChannelPriorityModeToggle
@@ -586,6 +646,30 @@ export function ChannelsTable() {
             ],
             preActions: (
               <>
+                <Select
+                  value={String(successRateHours)}
+                  onValueChange={handleSuccessRateWindowChange}
+                >
+                  <SelectTrigger
+                    size='sm'
+                    className='h-8 w-auto min-w-[68px] text-xs tabular-nums'
+                    aria-label={t('Success rate window')}
+                  >
+                    <SelectValue>
+                      {formatSuccessRateWindowLabel(successRateHours)}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    {CHANNEL_SUCCESS_RATE_WINDOWS.map((option) => (
+                      <SelectItem
+                        key={option.hours}
+                        value={String(option.hours)}
+                      >
+                        {option.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
                 <Tooltip>
                   <TooltipTrigger
                     render={
@@ -614,16 +698,19 @@ export function ChannelsTable() {
                       <Button
                         variant='ghost'
                         size='icon'
-                        onClick={() => void refetch()}
+                        onClick={handleRefresh}
                         aria-label={t('Refresh')}
-                        aria-busy={isFetching}
+                        aria-busy={isFetching || successRatesQuery.isFetching}
                         className='text-muted-foreground hover:text-foreground size-8'
                       />
                     }
                   >
                     <RefreshCw
                       aria-hidden
-                      className={cn(isFetching && 'animate-spin')}
+                      className={cn(
+                        (isFetching || successRatesQuery.isFetching) &&
+                          'animate-spin'
+                      )}
                     />
                   </TooltipTrigger>
                   <TooltipContent>{t('Refresh')}</TooltipContent>
@@ -645,6 +732,7 @@ export function ChannelsTable() {
           }
         />
       </div>
+      </ChannelSuccessRateContext.Provider>
     </ChannelPriorityContext.Provider>
   )
 }

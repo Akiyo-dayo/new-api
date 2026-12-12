@@ -8220,6 +8220,10 @@
     "Width": "Width",
     "Height": "Height",
     "Plugin routes": "プラグインルート",
-    "{{on}} of {{total}} on": "{{total}} 件中 {{on}} 件オン"
+    "{{on}} of {{total}} on": "{{total}} 件中 {{on}} 件オン",
+    "Error logging is disabled; channel failure counts are not recorded.": "エラーログが無効のため、チャネルの失敗回数は記録されません。",
+    "Last Success": "最終成功",
+    "Last Error": "最終エラー",
+    "Success rate window": "成功率の集計期間"
   }
 }

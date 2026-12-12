@@ -97,6 +97,10 @@ import { parseUpstreamUpdateMeta } from '../lib/upstream-update-utils'
 import type { Channel } from '../types'
 import { ChannelBalanceDetails } from './channel-balance-details'
 import { ChannelRowActionsLayoutContext } from './channel-row-actions-context'
+import {
+  ChannelSuccessRateCell,
+  ChannelSuccessRateHeader,
+} from './channel-success-rate'
 import { TaskPluginChannelBadge } from './channel-type-badge'
 import { useChannels } from './channels-provider'
 import { DataTableRowActions } from './data-table-row-actions'
@@ -1117,6 +1121,16 @@ export function useChannelsColumns(
           }
           return false
         },
+        size: 120,
+        enableSorting: false,
+      },
+
+      // Success Rate column
+      {
+        id: 'success_rate',
+        header: () => <ChannelSuccessRateHeader />,
+        meta: { mobileHidden: true },
+        cell: ({ row }) => <ChannelSuccessRateCell channel={row.original} />,
         size: 120,
         enableSorting: false,
       },
