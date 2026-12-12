@@ -727,7 +727,7 @@ export function ModelFingerprint() {
                             variant='outline'
                             onClick={() =>
                               downloadFile('model-fingerprint.json', {
-                                source: 'Ikaleio/lm-detector',
+                                source: 'Ikaleio/dubias',
                                 commit:
                                   inspection.analysis.reference?.version
                                     ?.commit,

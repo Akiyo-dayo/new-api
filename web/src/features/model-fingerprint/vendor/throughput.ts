@@ -20,21 +20,14 @@ const USAGE_RATIO = [0.5, 2]
 export const USAGE_GRACE_MS = 1500
 
 /** Reads the next stream chunk, or resolves undefined when the deadline passes first. */
-export async function readBefore<T>(
-  reader: ReadableStreamDefaultReader<T>,
-  deadline: number
-) {
+export async function readBefore<T>(reader: ReadableStreamDefaultReader<T>, deadline: number) {
   if (deadline === Infinity) return reader.read()
   let clear = () => {}
-  const expired = new Promise<undefined>((resolve) => {
+  const expired = new Promise<undefined>(resolve => {
     const timer = setTimeout(resolve, Math.max(0, deadline - performance.now()))
     clear = () => clearTimeout(timer)
   })
-  try {
-    return await Promise.race([reader.read(), expired])
-  } finally {
-    clear()
-  }
+  try { return await Promise.race([reader.read(), expired]) } finally { clear() }
 }
 
 /**
@@ -44,33 +37,21 @@ export async function readBefore<T>(
  */
 export function estimateTokens(text: string) {
   let tokens = 0
-  for (const [part] of text.matchAll(
-    / ?\p{L}+|\p{N}+|\s+|[^\s\p{L}\p{N}]+/gu
-  )) {
-    if (/\p{N}/u.test(part)) tokens += Math.ceil(part.length / 3)
-    else if (/\p{L}/u.test(part)) tokens += Math.ceil(part.length / 4)
-    else tokens += 1
+  for (const [part] of text.matchAll(/ ?\p{L}+|\p{N}+|\s+|[^\s\p{L}\p{N}]+/gu)) {
+    tokens += /\p{N}/u.test(part) ? Math.ceil(part.length / 3) : /\p{L}/u.test(part) ? Math.ceil(part.length / 4) : 1
   }
   return tokens
 }
 
-/** Reads output and reasoning token counts from Chat Completions, Responses or Messages usage. */
-function outputUsage(
-  value: unknown
-): { output: number; reasoning?: number } | undefined {
-  const usage =
-    value && typeof value === 'object' ? (value as Record<string, unknown>) : {}
+/** Reads output and reasoning token counts from the upstream usage report. */
+function outputUsage(value: unknown): { output: number; reasoning?: number } | undefined {
+  const usage = value && typeof value === 'object' ? value as Record<string, any> : {}
+  // Gemini reports candidate tokens separately from thought tokens.
+  if (typeof usage.candidatesTokenCount === 'number' && usage.candidatesTokenCount > 0) return { output: usage.candidatesTokenCount, reasoning: 0 }
   const output = usage.completion_tokens ?? usage.output_tokens
   if (typeof output !== 'number' || output <= 0) return undefined
-  const details = usage.completion_tokens_details ?? usage.output_tokens_details
-  const reasoning =
-    details && typeof details === 'object'
-      ? (details as Record<string, unknown>).reasoning_tokens
-      : undefined
-  return {
-    output,
-    reasoning: typeof reasoning === 'number' ? reasoning : undefined,
-  }
+  const reasoning = (usage.completion_tokens_details ?? usage.output_tokens_details)?.reasoning_tokens
+  return { output, reasoning: typeof reasoning === 'number' ? reasoning : undefined }
 }
 
 /**
@@ -87,72 +68,33 @@ function outputUsage(
  * The estimate splits usage between the first event and the window, and replaces it when absent.
  */
 export function throughputMeter(startedAt = performance.now()) {
-  let text = '',
-    events = 0,
-    reasoningAt: number | undefined,
-    firstAt = 0,
-    firstLength = 0,
-    lastAt = 0
+  let text = '', events = 0, reasoningAt: number | undefined, firstAt = 0, firstLength = 0, lastAt = 0
   return {
-    reasoning() {
-      reasoningAt ??= performance.now()
-    },
+    reasoning() { reasoningAt ??= performance.now() },
     /** Records the cumulative raw text, including text after a number cap. */
     update(value: string) {
       if (value.length <= text.length) return
       const now = performance.now()
-      if (!events) {
-        firstAt = now
-        firstLength = value.length
-      }
-      text = value
-      lastAt = now
-      events++
+      if (!events) { firstAt = now; firstLength = value.length }
+      text = value; lastAt = now; events++
     },
     result(usage?: unknown): Throughput | undefined {
       if (!events) return undefined
       const ttftMs = firstAt - startedAt
-      const total = estimateTokens(text),
-        share = (total - estimateTokens(text.slice(0, firstLength))) / total
-      const reported = outputUsage(usage),
-        covers = (count: number) => count >= USAGE_RATIO[0] * total
-      const plausible = (count: number) =>
-        covers(count) && count <= USAGE_RATIO[1] * total
-      let tokens = total * share,
-        windowMs = lastAt - firstAt,
-        estimated = true
+      const total = estimateTokens(text), share = (total - estimateTokens(text.slice(0, firstLength))) / total
+      const reported = outputUsage(usage), covers = (count: number) => count >= USAGE_RATIO[0] * total
+      const plausible = (count: number) => covers(count) && count <= USAGE_RATIO[1] * total
+      let tokens = total * share, windowMs = lastAt - firstAt, estimated = true
       if (reported?.reasoning !== undefined) {
         const visible = reported.output - reported.reasoning
-        if (plausible(visible)) {
-          tokens = visible * share
-          estimated = false
-        }
-      } else if (
-        reported &&
-        reasoningAt !== undefined &&
-        reasoningAt < firstAt
-      ) {
-        if (covers(reported.output)) {
-          tokens = reported.output
-          windowMs = lastAt - reasoningAt
-          estimated = false
-        }
+        if (plausible(visible)) { tokens = visible * share; estimated = false }
+      } else if (reported && reasoningAt !== undefined && reasoningAt < firstAt) {
+        if (covers(reported.output)) { tokens = reported.output; windowMs = lastAt - reasoningAt; estimated = false }
       } else if (reported && plausible(reported.output)) {
-        tokens = reported.output * share
-        estimated = false
+        tokens = reported.output * share; estimated = false
       }
-      if (
-        events < MIN_EVENTS ||
-        windowMs < MIN_WINDOW_MS ||
-        tokens < MIN_TOKENS
-      ) {
-        return { ttftMs }
-      }
-      return {
-        ttftMs,
-        tokensPerSecond: (tokens * 1000) / windowMs,
-        ...(estimated ? { estimated } : {}),
-      }
+      if (events < MIN_EVENTS || windowMs < MIN_WINDOW_MS || tokens < MIN_TOKENS) return { ttftMs }
+      return { ttftMs, tokensPerSecond: tokens * 1000 / windowMs, ...(estimated ? { estimated } : {}) }
     },
   }
 }

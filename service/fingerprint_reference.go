@@ -22,7 +22,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 )
 
-const FingerprintBuiltin = "2c61f8f836de93d3ce60a9f76f8b8ff9e15011ac"
+const FingerprintBuiltin = "6913114843149bbb7fee88e487f3a8dbd933fd17"
 
 var fingerprintCommitPattern = regexp.MustCompile(`^[a-f0-9]{40}$`)
 var fingerprintFiles = map[string]string{"bank.json": "data/unified_bank.json", "detector.bin": "data/shared_detector.bin", "tokenizer_bank.json": "data/tokenizer_bank.json", "unified_reference.jsonl": "data/unified_reference.jsonl"}
@@ -184,7 +184,7 @@ func (m *FingerprintReferences) Update(ctx context.Context) {
 	}()
 	// The commit list omits file patches; the single-commit endpoint embeds them
 	// and outgrows the size limit whenever upstream commits large data files.
-	head, err := m.download(ctx, "https://api.github.com/repos/Ikaleio/lm-detector/commits?per_page=1", 1<<20)
+	head, err := m.download(ctx, "https://api.github.com/repos/Ikaleio/dubias/commits?per_page=1", 1<<20)
 	if err != nil {
 		return
 	}
@@ -200,11 +200,11 @@ func (m *FingerprintReferences) Update(ctx context.Context) {
 		return
 	}
 	for _, path := range fingerprintAlgorithms {
-		old, err := m.download(ctx, "https://raw.githubusercontent.com/Ikaleio/lm-detector/"+FingerprintBuiltin+"/"+path, 2<<20)
+		old, err := m.download(ctx, "https://raw.githubusercontent.com/Ikaleio/dubias/"+FingerprintBuiltin+"/"+path, 2<<20)
 		if err != nil {
 			return
 		}
-		fresh, err := m.download(ctx, "https://raw.githubusercontent.com/Ikaleio/lm-detector/"+info.SHA+"/"+path, 2<<20)
+		fresh, err := m.download(ctx, "https://raw.githubusercontent.com/Ikaleio/dubias/"+info.SHA+"/"+path, 2<<20)
 		if err != nil {
 			return
 		}
@@ -215,7 +215,7 @@ func (m *FingerprintReferences) Update(ctx context.Context) {
 	}
 	files := map[string][]byte{}
 	for name, path := range fingerprintFiles {
-		data, err := m.download(ctx, "https://raw.githubusercontent.com/Ikaleio/lm-detector/"+info.SHA+"/"+path, 64<<20)
+		data, err := m.download(ctx, "https://raw.githubusercontent.com/Ikaleio/dubias/"+info.SHA+"/"+path, 64<<20)
 		if err != nil {
 			return
 		}
