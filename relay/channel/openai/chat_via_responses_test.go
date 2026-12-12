@@ -323,6 +323,50 @@ func TestOaiChatToResponsesStreamHandlerRestoresCodexCustomToolCall(t *testing.T
 	)
 }
 
+func TestOaiResponsesToChatStreamHandlerFailedAfterDeltaDoesNotEstimatePrompt(t *testing.T) {
+	oldMode := gin.Mode()
+	gin.SetMode(gin.TestMode)
+	t.Cleanup(func() { gin.SetMode(oldMode) })
+
+	oldTimeout := constant.StreamingTimeout
+	constant.StreamingTimeout = 30
+	t.Cleanup(func() { constant.StreamingTimeout = oldTimeout })
+
+	t.Run("null usage does not fabricate prompt tokens", func(t *testing.T) {
+		body := strings.Join([]string{
+			`data: {"type":"response.created","response":{"id":"resp_1","model":"gpt-test","created_at":1710000000}}`,
+			`data: {"type":"response.output_text.delta","delta":"hello"}`,
+			`data: {"type":"response.failed","response":{"status":"failed","usage":null,"error":{"type":"server_error","message":"upstream reset"}}}`,
+			``,
+		}, "\n")
+		c, _, resp, info := newResponsesChatTestContext(t, body, true)
+		info.SetEstimatePromptTokens(500)
+
+		usage, err := OaiResponsesToChatStreamHandler(c, info, resp)
+		require.Nil(t, err)
+		require.NotNil(t, usage)
+		assert.Equal(t, 0, usage.PromptTokens)
+		assert.Greater(t, usage.CompletionTokens, 0)
+	})
+
+	t.Run("reported uncached usage without cached_tokens preserves prompt tokens", func(t *testing.T) {
+		body := strings.Join([]string{
+			`data: {"type":"response.created","response":{"id":"resp_1","model":"gpt-test","created_at":1710000000}}`,
+			`data: {"type":"response.output_text.delta","delta":"hello"}`,
+			`data: {"type":"response.failed","response":{"status":"failed","usage":{"input_tokens":42,"output_tokens":0,"total_tokens":42},"error":{"type":"server_error","message":"upstream reset"}}}`,
+			``,
+		}, "\n")
+		c, _, resp, info := newResponsesChatTestContext(t, body, true)
+		info.SetEstimatePromptTokens(500)
+
+		usage, err := OaiResponsesToChatStreamHandler(c, info, resp)
+		require.Nil(t, err)
+		require.NotNil(t, usage)
+		assert.Equal(t, 42, usage.PromptTokens)
+		assert.Greater(t, usage.CompletionTokens, 0)
+	})
+}
+
 func requireOrderedSubstrings(t *testing.T, s string, parts ...string) {
 	t.Helper()
 

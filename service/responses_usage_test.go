@@ -313,6 +313,30 @@ func TestResponsesUsageAccumulatorMissingUsageEstimation(t *testing.T) {
 			},
 		},
 		{
+			name: "explicit failure after delta without usage does not estimate prompt",
+			events: []dto.ResponsesStreamResponse{
+				{Type: "response.created", Response: inProgress},
+				{Type: "response.reasoning_summary_text.delta", Delta: summary},
+				{Type: "response.output_text.delta", Delta: "partial"},
+				{Type: "response.failed", Response: &dto.OpenAIResponsesResponse{Status: []byte(`"failed"`)}},
+			},
+			wantPrompt:     0,
+			wantCompletion: tokenkit.Count(model, summary+"partial"),
+		},
+		{
+			name: "explicit failure with uncached usage bills reported prompt tokens",
+			events: []dto.ResponsesStreamResponse{
+				{Type: "response.created", Response: inProgress},
+				{Type: "response.output_text.delta", Delta: "partial"},
+				{Type: "response.failed", Response: &dto.OpenAIResponsesResponse{
+					Status: []byte(`"failed"`),
+					Usage:  &dto.Usage{InputTokens: 42},
+				}},
+			},
+			wantPrompt:     42,
+			wantCompletion: tokenkit.Count(model, "partial"),
+		},
+		{
 			name: "flat error event bills nothing",
 			events: []dto.ResponsesStreamResponse{
 				{Type: "response.created", Response: inProgress},

@@ -321,18 +321,13 @@ func OaiResponsesToChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo
 			usage = state.Usage()
 		}
 		if usage == nil || usage.TotalTokens == 0 {
-			usage = service.ResponseText2Usage(c, state.UsageText(), info.UpstreamModelName, info.GetEstimatePromptTokens())
-		} else if usage.CompletionTokens == 0 || usage.PromptTokens == 0 {
+			usage = service.ResponseText2Usage(c, state.UsageText(), info.UpstreamModelName, 0)
+		} else if usage.CompletionTokens == 0 {
 			// As in the native Responses accumulator, reported usage that
-			// omits the output or the prompt is completed from the estimate of
-			// the delivered output and the prompt.
-			estimate := service.ResponseText2Usage(c, state.UsageText(), info.UpstreamModelName, info.GetEstimatePromptTokens())
-			if usage.CompletionTokens == 0 {
-				usage.CompletionTokens = estimate.CompletionTokens
-			}
-			if usage.PromptTokens == 0 {
-				usage.PromptTokens = estimate.PromptTokens
-			}
+			// omits the output is completed from the estimate of the delivered
+			// output; prompt tokens are not estimated on explicit upstream failure.
+			estimate := service.ResponseText2Usage(c, state.UsageText(), info.UpstreamModelName, 0)
+			usage.CompletionTokens = estimate.CompletionTokens
 			usage.TotalTokens = usage.PromptTokens + usage.CompletionTokens
 			if usage.BillingUsage != nil {
 				usage.BillingUsage = dto.CloneBillingUsageWithEstimatedCompletion(usage.BillingUsage, usage.CompletionTokens)
