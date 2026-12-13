@@ -17,8 +17,15 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { getRouteApi, useNavigate } from '@tanstack/react-router'
-import { Eye, EyeOff } from 'lucide-react'
-import { useState, useCallback, useMemo, lazy, Suspense } from 'react'
+import { Eye, EyeOff, UserMinus } from 'lucide-react'
+import {
+  useState,
+  useCallback,
+  useMemo,
+  lazy,
+  Suspense,
+  type ReactNode,
+} from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { SectionPageLayout } from '@/components/layout'
@@ -34,6 +41,7 @@ import {
 import { ROLE } from '@/lib/roles'
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
+import { useStatus } from '@/hooks/use-status'
 
 import { ModelsChartPreferences } from './components/models/models-chart-preferences'
 import { ModelsFilter } from './components/models/models-filter-dialog'
@@ -201,11 +209,15 @@ export function Dashboard() {
   const navigate = useNavigate()
   const params = route.useParams()
   const userRole = useAuthStore((state) => state.auth.user?.role)
+  const { status } = useStatus()
   const activeSection = (params.section ??
     DASHBOARD_DEFAULT_SECTION) as DashboardSectionId
 
   const [modelData, setModelData] = useState<QuotaDataItem[]>([])
   const [dataLoading, setDataLoading] = useState(false)
+  const [excludeSelfOverride, setExcludeSelfOverride] = useState<
+    boolean | null
+  >(null)
   const [chartPreferences, setChartPreferences] =
     useState<DashboardChartPreferences>(() => getSavedChartPreferences())
   const [modelFilters, setModelFilters] = useState<DashboardFilters>(() =>
@@ -250,6 +262,20 @@ export function Dashboard() {
 
   const meta = SECTION_META[activeSection] ?? SECTION_META.overview
   const isAdmin = Boolean(userRole && userRole >= ROLE.ADMIN)
+  const isRoot = Boolean(userRole && userRole >= ROLE.SUPER_ADMIN)
+  const statsExcludeConfigured = Boolean(status?.stats_exclude_configured)
+  const excludeSelf = statsExcludeConfigured
+    ? (excludeSelfOverride ?? Boolean(status?.stats_exclude_default ?? true))
+    : false
+  const effectiveExcludeSelf =
+    isAdmin && statsExcludeConfigured ? excludeSelf : undefined
+  const effectiveModelFilters = useMemo<DashboardFilters>(
+    () =>
+      effectiveExcludeSelf !== undefined
+        ? { ...modelFilters, exclude_self: effectiveExcludeSelf }
+        : modelFilters,
+    [effectiveExcludeSelf, modelFilters]
+  )
   const visibleSections = useMemo(
     () =>
       DASHBOARD_SECTION_IDS.filter(
@@ -320,7 +346,76 @@ export function Dashboard() {
         />
       </>
     ) : null
-  const sectionActions = modelActions ?? flowActions
+  let excludeSelfAction: ReactNode = null
+  if (isAdmin && statsExcludeConfigured) {
+    excludeSelfAction = (
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Button
+              variant='outline'
+              size='sm'
+              onClick={() => setExcludeSelfOverride(!excludeSelf)}
+              className={cn(
+                'h-8 gap-1.5 px-2.5 text-xs font-medium',
+                excludeSelf
+                  ? 'border-sky-500/40 bg-sky-500/10 text-sky-700 hover:bg-sky-500/15 dark:text-sky-300'
+                  : 'text-muted-foreground'
+              )}
+            />
+          }
+        >
+          <UserMinus className='size-3.5' />
+          <span>{t('Exclude Self')}</span>
+        </TooltipTrigger>
+        <TooltipContent>
+          {excludeSelf
+            ? t(
+                'Self-use usage is excluded from site-wide logs and totals. Click to include all.'
+              )
+            : t(
+                'Showing all usage including self-use. Click to exclude configured self-use accounts/groups.'
+              )}
+        </TooltipContent>
+      </Tooltip>
+    )
+  } else if (isAdmin && isRoot) {
+    excludeSelfAction = (
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Button
+              variant='ghost'
+              size='sm'
+              onClick={() =>
+                void navigate({
+                  to: '/system-settings/operations/$section',
+                  params: { section: 'logs' },
+                })
+              }
+              className='text-muted-foreground hover:text-foreground h-8 gap-1.5 px-2.5 text-xs'
+            />
+          }
+        >
+          <UserMinus className='size-3.5' />
+          <span>{t('Exclude Self')}</span>
+        </TooltipTrigger>
+        <TooltipContent>
+          {t(
+            'Click to configure self-use accounts/groups excluded from site-wide stats'
+          )}
+        </TooltipContent>
+      </Tooltip>
+    )
+  }
+
+  const sectionActions =
+    excludeSelfAction != null || modelActions != null || flowActions != null ? (
+      <>
+        {excludeSelfAction}
+        {modelActions ?? flowActions}
+      </>
+    ) : null
 
   if (activeSection === 'overview') {
     return <OverviewDashboard />
@@ -356,7 +451,7 @@ export function Dashboard() {
               <FadeIn>
                 <Suspense fallback={<LogStatCardsFallback />}>
                   <LazyLogStatCards
-                    filters={modelFilters}
+                    filters={effectiveModelFilters}
                     onDataUpdate={handleDataUpdate}
                   />
                 </Suspense>
@@ -402,6 +497,7 @@ export function Dashboard() {
                 <LazyUserCharts
                   filters={userChartsFilters}
                   onFiltersChange={setUserChartsFilters}
+                  excludeSelf={effectiveExcludeSelf}
                 />
               </Suspense>
             </FadeIn>
@@ -410,7 +506,7 @@ export function Dashboard() {
             <FadeIn>
               <Suspense fallback={<ModelChartsFallback />}>
                 <LazyFlowCharts
-                  filters={modelFilters}
+                  filters={effectiveModelFilters}
                   sensitiveVisible={flowSensitiveVisible}
                 />
               </Suspense>

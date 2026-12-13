@@ -1,5 +1,8 @@
 {
   "translation": {
+    "360": "360",
+    "1000": "1000",
+    "10000": "10000",
     "Upstream capacity temporarily unavailable": "上游服務容量暫不可用",
     "Upstream request timed out": "上游請求逾時",
     "Upstream access temporarily unavailable": "上游存取暫不可用",
@@ -52,9 +55,6 @@
     "Stopping polling does not cancel a submitted task or refund its charge.": "停止輪詢不等於取消已提交任務，也不會退款。",
     "Saved media is unavailable in this browser.": "此瀏覽器無法讀取已儲存的媒體。",
     "Attachment is unavailable. Remove it or attach it again.": "附件無法使用，請移除或重新新增。",
-    "360": "360",
-    "1000": "1000",
-    "10000": "10000",
     "_copy": "_複製",
     "`, and `-nothinking` suffixes while routing to the correct Gemini variant.": "`, 及 `-nothinking` 後綴，同時路由到正確的 Gemini 變體。",
     "，": "，",
@@ -1044,6 +1044,7 @@
     "Authorize": "授權",
     "Auto": "自動",
     "Auto (Circuit Breaker)": "自動分組（熔斷）",
+    "Auto assignment order": "Auto assignment order",
     "Auto Ban": "自動封鎖",
     "Auto detect (default)": "自動偵測（預設）",
     "Auto Disabled": "自動停用",
@@ -8320,6 +8321,17 @@
     "Error logging is disabled; channel failure counts are not recorded.": "未開啟錯誤日誌，渠道失敗次數不會被記錄。",
     "Last Success": "最近成功",
     "Last Error": "最近失敗",
-    "Success rate window": "成功率統計視窗"
+    "Success rate window": "成功率統計視窗",
+    "Site-wide statistics exclusion": "全站統計排除（自用隔離）",
+    "Exclude self-use from site-wide stats by default": "預設排除自用消耗",
+    "When enabled, administrator common logs, dashboard analytics, and leaderboards exclude the users and groups configured below by default. You can still toggle this temporarily in Common Logs and Dashboard.": "開啟後，管理員視角的通用日誌、數據看板與排行榜預設剔除下方設定的使用者與群組（可在通用日誌和數據看板頂部隨時點擊開關臨時切換）。",
+    "Excluded users": "排除使用者",
+    "Comma-separated usernames or user IDs (e.g. 1, akiyo or #1). Their records remain intact in \"Only Mine\" and direct username searches.": "填寫使用者名稱或使用者 ID（如 1, akiyo 或 #1），多個用逗號分隔；切到「僅看我的」或直接搜尋該使用者名稱時仍正常顯示。",
+    "Excluded groups": "排除群組",
+    "Comma-separated self-use or internal testing group names to omit from site-wide totals.": "填寫自用或內部測試群組名稱，多個用逗號分隔，命中群組的消耗將不計入全站彙總。",
+    "Exclude Self": "排除自用",
+    "Self-use usage is excluded from site-wide logs and totals. Click to include all.": "目前已排除自用消耗（全站日誌與彙總不含已設定的自用帳號/群組），點擊切換為顯示全部。",
+    "Showing all usage including self-use. Click to exclude configured self-use accounts/groups.": "目前包含自用消耗，點擊排除已設定的自用帳號與群組。",
+    "Click to configure self-use accounts/groups excluded from site-wide stats": "尚未設定自用排除名單，點擊前往「日誌維護」設定排除的帳號或群組"
   }
 }

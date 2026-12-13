@@ -24,12 +24,25 @@ func applyExplicitLogTextFilter(tx *gorm.DB, column string, value string) (*gorm
 	if value == "" {
 		return tx, nil
 	}
+	negate := false
+	if strings.HasPrefix(value, "!") {
+		if target := strings.TrimSpace(value[1:]); target != "" {
+			negate = true
+			value = target
+		}
+	}
 	if strings.Contains(value, "%") {
 		condition, pattern, err := buildLogLikeCondition(column, value)
 		if err != nil {
 			return nil, err
 		}
+		if negate {
+			return tx.Where("NOT ("+condition+")", pattern), nil
+		}
 		return tx.Where(condition, pattern), nil
+	}
+	if negate {
+		return tx.Where(column+" <> ?", value), nil
 	}
 	return tx.Where(column+" = ?", value), nil
 }
@@ -531,6 +544,7 @@ type LogFilter struct {
 	Group             string
 	RequestId         string
 	UpstreamRequestId string
+	ExcludeStats      bool
 }
 
 func (f LogFilter) apply(tx *gorm.DB) (*gorm.DB, error) {
@@ -563,8 +577,9 @@ func (f LogFilter) apply(tx *gorm.DB) (*gorm.DB, error) {
 		tx = tx.Where("logs.channel_id = ?", f.Channel)
 	}
 	if f.Group != "" {
-		tx = tx.Where("logs."+logGroupCol+" = ?", f.Group)
+		tx = tx.Where("logs."+availabilityGroupCol()+" = ?", f.Group)
 	}
+	tx = applyLogStatsExclusion(tx, "logs.", f.ExcludeStats, f.Username, f.Group)
 	return tx, nil
 }
 
@@ -731,7 +746,7 @@ type Stat struct {
 	Tpm   int `json:"tpm"`
 }
 
-func SumUsedQuota(logType int, startTimestamp int64, endTimestamp int64, modelName string, modelMatch string, username string, tokenName string, channel int, group string) (stat Stat, err error) {
+func SumUsedQuota(logType int, startTimestamp int64, endTimestamp int64, modelName string, modelMatch string, username string, tokenName string, channel int, group string, excludeStats ...bool) (stat Stat, err error) {
 	tx := LOG_DB.Table("logs").Select("COALESCE(sum(quota), 0) quota")
 
 	// 为rpm和tpm创建单独的查询
@@ -764,9 +779,14 @@ func SumUsedQuota(logType int, startTimestamp int64, endTimestamp int64, modelNa
 		rpmTpmQuery = rpmTpmQuery.Where("channel_id = ?", channel)
 	}
 	if group != "" {
-		tx = tx.Where(logGroupCol+" = ?", group)
-		rpmTpmQuery = rpmTpmQuery.Where(logGroupCol+" = ?", group)
+		groupCol := availabilityGroupCol()
+		tx = tx.Where(groupCol+" = ?", group)
+		rpmTpmQuery = rpmTpmQuery.Where(groupCol+" = ?", group)
 	}
+
+	exclude := len(excludeStats) > 0 && excludeStats[0]
+	tx = applyLogStatsExclusion(tx, "", exclude, username, group)
+	rpmTpmQuery = applyLogStatsExclusion(rpmTpmQuery, "", exclude, username, group)
 
 	tx = tx.Where("type = ?", LogTypeConsume)
 	rpmTpmQuery = rpmTpmQuery.Where("type = ?", LogTypeConsume)

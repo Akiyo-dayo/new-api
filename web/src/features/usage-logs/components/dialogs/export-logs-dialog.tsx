@@ -37,7 +37,7 @@ import {
 } from '../../lib/export'
 import { buildApiParams, getDefaultTimeRange } from '../../lib/utils'
 import { CompactDateTimeRangePicker } from '../compact-date-time-range-picker'
-import { useLogsViewScope } from '../usage-logs-provider'
+import { useLogsViewScope, useUsageLogsContext } from '../usage-logs-provider'
 
 const route = getRouteApi('/_authenticated/usage-logs/$section')
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -52,6 +52,7 @@ export function ExportLogsDialog() {
   const { t } = useTranslation()
   const searchParams = route.useSearch()
   const { canManageScope, isAdminView } = useLogsViewScope()
+  const { excludeSelf, statsExcludeConfigured } = useUsageLogsContext()
   const { status } = useStatus()
   const [open, setOpen] = useState(false)
   const [range, setRange] = useState<{ start?: Date; end?: Date }>({})
@@ -108,6 +109,8 @@ export function ExportLogsDialog() {
             pageSize: 1,
             searchParams,
             isAdmin: isAdminView,
+            excludeSelf:
+              isAdminView && statsExcludeConfigured ? excludeSelf : undefined,
           }),
           p: undefined,
           page_size: undefined,

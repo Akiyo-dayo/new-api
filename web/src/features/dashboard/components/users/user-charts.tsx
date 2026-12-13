@@ -70,6 +70,7 @@ const TOP_USER_LIMIT_OPTIONS = [5, 10, 20, 50]
 interface UserChartsProps {
   filters: UserChartsFilters
   onFiltersChange: (filters: UserChartsFilters) => void
+  excludeSelf?: boolean
 }
 
 export function UserCharts(props: UserChartsProps) {
@@ -138,9 +139,16 @@ export function UserCharts(props: UserChartsProps) {
   }, [resolvedTheme])
 
   const { data: userData, isLoading } = useQuery({
-    queryKey: ['dashboard', 'user-quota', timeRange],
+    queryKey: ['dashboard', 'user-quota', timeRange, props.excludeSelf],
     queryFn: async () =>
-      requireServerSuccess(await getUserQuotaDataByUsers(timeRange)),
+      requireServerSuccess(
+        await getUserQuotaDataByUsers({
+          ...timeRange,
+          ...(props.excludeSelf !== undefined
+            ? { exclude_self: props.excludeSelf }
+            : {}),
+        })
+      ),
     select: (res) => (res.success ? res.data : []),
     staleTime: 60_000,
   })

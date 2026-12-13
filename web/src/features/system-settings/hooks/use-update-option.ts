@@ -35,6 +35,9 @@ const STATUS_RELATED_KEYS = new Set([
   'LogConsumeEnabled',
   'log_setting.user_export_enabled',
   'log_setting.max_range_days',
+  'log_setting.stats_exclude_default',
+  'log_setting.stats_exclude_users',
+  'log_setting.stats_exclude_groups',
   'QuotaPerUnit',
   'USDExchangeRate',
   'DisplayInCurrencyEnabled',
@@ -75,6 +78,13 @@ export function useUpdateOption() {
 
         if (variables.key === 'Notice') {
           queryClient.invalidateQueries({ queryKey: ['notice'] })
+        }
+
+        if (variables.key.startsWith('log_setting.stats_exclude_')) {
+          queryClient.invalidateQueries({ queryKey: ['logs'] })
+          queryClient.invalidateQueries({ queryKey: ['usage-logs-stats'] })
+          queryClient.invalidateQueries({ queryKey: ['dashboard'] })
+          queryClient.invalidateQueries({ queryKey: ['rankings'] })
         }
 
         toast.success(i18next.t('Setting updated successfully'))

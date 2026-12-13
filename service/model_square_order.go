@@ -22,8 +22,9 @@ type ModelSquareOrder struct {
 }
 
 type modelUsageCacheItem struct {
-	expiresAt time.Time
-	totals    []model.ModelUsageTotal
+	expiresAt    time.Time
+	exclusionKey string
+	totals       []model.ModelUsageTotal
 }
 
 var (
@@ -38,10 +39,11 @@ func GetModelUsageTotals(days int) ([]model.ModelUsageTotal, error) {
 		return nil, nil
 	}
 	now := time.Now()
+	exclusionKey := operation_setting.GetLogSetting().ActiveStatsExclusion().CacheKey()
 	modelUsageCacheMu.Lock()
 	item, ok := modelUsageCache[days]
 	modelUsageCacheMu.Unlock()
-	if ok && now.Before(item.expiresAt) {
+	if ok && item.exclusionKey == exclusionKey && now.Before(item.expiresAt) {
 		return item.totals, nil
 	}
 
@@ -50,7 +52,11 @@ func GetModelUsageTotals(days int) ([]model.ModelUsageTotal, error) {
 		return nil, err
 	}
 	modelUsageCacheMu.Lock()
-	modelUsageCache[days] = modelUsageCacheItem{expiresAt: now.Add(rankingCacheTTL), totals: totals}
+	modelUsageCache[days] = modelUsageCacheItem{
+		expiresAt:    now.Add(rankingCacheTTL),
+		exclusionKey: exclusionKey,
+		totals:       totals,
+	}
 	modelUsageCacheMu.Unlock()
 	return totals, nil
 }

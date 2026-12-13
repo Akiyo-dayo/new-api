@@ -19,7 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import { useQueryClient, useIsFetching, useQuery } from '@tanstack/react-query'
 import { useNavigate, getRouteApi } from '@tanstack/react-router'
 import type { Table } from '@tanstack/react-table'
-import { Eye, EyeOff } from 'lucide-react'
+import { Eye, EyeOff, UserMinus } from 'lucide-react'
 import { useState, useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -44,6 +44,7 @@ import { getGroups } from '@/features/users/api'
 import { useMediaQuery } from '@/hooks'
 import { getUserGroups } from '@/lib/api'
 import { requireServerSuccess } from '@/lib/server-error-message'
+import { cn } from '@/lib/utils'
 
 import { LOG_TYPE_ALL_VALUE, LOG_TYPE_FILTERS } from '../constants'
 import { buildSearchParams } from '../lib/filter'
@@ -127,8 +128,14 @@ export function CommonLogsFilterBar<TData>(
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const searchParams = route.useSearch()
-  const { isAdminView: isAdmin } = useLogsViewScope()
-  const { sensitiveVisible, setSensitiveVisible } = useUsageLogsContext()
+  const { isAdminView: isAdmin, isRootView: isRoot } = useLogsViewScope()
+  const {
+    sensitiveVisible,
+    setSensitiveVisible,
+    statsExcludeConfigured,
+    excludeSelf,
+    setExcludeSelf,
+  } = useUsageLogsContext()
   const fetchingLogs = useIsFetching({ queryKey: ['logs'] })
   const { data: adminGroups } = useQuery({
     queryKey: ['groups'],
@@ -309,25 +316,91 @@ export function CommonLogsFilterBar<TData>(
   )
 
   const statsBar = <CommonLogsStats />
+  let excludeSelfToggle: React.ReactNode = null
+  if (isAdmin && statsExcludeConfigured) {
+    excludeSelfToggle = (
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Button
+              variant='outline'
+              size='sm'
+              onClick={() => setExcludeSelf(!excludeSelf)}
+              className={cn(
+                'h-7 gap-1.5 px-2 text-xs font-medium',
+                excludeSelf
+                  ? 'border-sky-500/40 bg-sky-500/10 text-sky-700 hover:bg-sky-500/15 dark:text-sky-300'
+                  : 'text-muted-foreground'
+              )}
+            />
+          }
+        >
+          <UserMinus className='size-3.5' />
+          <span>{t('Exclude Self')}</span>
+        </TooltipTrigger>
+        <TooltipContent>
+          {excludeSelf
+            ? t(
+                'Self-use usage is excluded from site-wide logs and totals. Click to include all.'
+              )
+            : t(
+                'Showing all usage including self-use. Click to exclude configured self-use accounts/groups.'
+              )}
+        </TooltipContent>
+      </Tooltip>
+    )
+  } else if (isAdmin && isRoot) {
+    excludeSelfToggle = (
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Button
+              variant='ghost'
+              size='sm'
+              onClick={() =>
+                void navigate({
+                  to: '/system-settings/operations/$section',
+                  params: { section: 'logs' },
+                })
+              }
+              className='text-muted-foreground hover:text-foreground h-7 gap-1.5 px-2 text-xs'
+            />
+          }
+        >
+          <UserMinus className='size-3.5' />
+          <span>{t('Exclude Self')}</span>
+        </TooltipTrigger>
+        <TooltipContent>
+          {t(
+            'Click to configure self-use accounts/groups excluded from site-wide stats'
+          )}
+        </TooltipContent>
+      </Tooltip>
+    )
+  }
+
   const sensitiveToggle = (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button
-            variant='ghost'
-            size='icon'
-            onClick={() => setSensitiveVisible(!sensitiveVisible)}
-            aria-label={sensitiveVisible ? t('Hide') : t('Show')}
-            className='text-muted-foreground hover:text-foreground size-7 max-sm:size-11'
-          />
-        }
-      >
-        {sensitiveVisible ? <Eye /> : <EyeOff />}
-      </TooltipTrigger>
-      <TooltipContent>
-        {sensitiveVisible ? t('Hide') : t('Show')}
-      </TooltipContent>
-    </Tooltip>
+    <div className='flex items-center gap-1.5'>
+      {excludeSelfToggle}
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Button
+              variant='ghost'
+              size='icon'
+              onClick={() => setSensitiveVisible(!sensitiveVisible)}
+              aria-label={sensitiveVisible ? t('Hide') : t('Show')}
+              className='text-muted-foreground hover:text-foreground size-7 max-sm:size-11'
+            />
+          }
+        >
+          {sensitiveVisible ? <Eye /> : <EyeOff />}
+        </TooltipTrigger>
+        <TooltipContent>
+          {sensitiveVisible ? t('Hide') : t('Show')}
+        </TooltipContent>
+      </Tooltip>
+    </div>
   )
 
   const dateRangeFilter = (

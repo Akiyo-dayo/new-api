@@ -1,5 +1,8 @@
 {
   "translation": {
+    "360": "360",
+    "1000": "1000",
+    "10000": "10000",
     "Upstream capacity temporarily unavailable": "Upstream capacity temporarily unavailable",
     "Upstream request timed out": "Upstream request timed out",
     "Upstream access temporarily unavailable": "Upstream access temporarily unavailable",
@@ -52,9 +55,6 @@
     "Stopping polling does not cancel a submitted task or refund its charge.": "Stopping polling does not cancel a submitted task or refund its charge.",
     "Saved media is unavailable in this browser.": "Saved media is unavailable in this browser.",
     "Attachment is unavailable. Remove it or attach it again.": "Attachment is unavailable. Remove it or attach it again.",
-    "360": "360",
-    "1000": "1000",
-    "10000": "10000",
     "_copy": "_copy",
     "`, and `-nothinking` suffixes while routing to the correct Gemini variant.": "`, and `-nothinking` suffixes while routing to the correct Gemini variant.",
     "，": ", ",
@@ -8321,6 +8321,17 @@
     "Error logging is disabled; channel failure counts are not recorded.": "Error logging is disabled; channel failure counts are not recorded.",
     "Last Success": "Last Success",
     "Last Error": "Last Error",
-    "Success rate window": "Success rate window"
+    "Success rate window": "Success rate window",
+    "Site-wide statistics exclusion": "Site-wide statistics exclusion",
+    "Exclude self-use from site-wide stats by default": "Exclude self-use from site-wide stats by default",
+    "When enabled, administrator common logs, dashboard analytics, and leaderboards exclude the users and groups configured below by default. You can still toggle this temporarily in Common Logs and Dashboard.": "When enabled, administrator common logs, dashboard analytics, and leaderboards exclude the users and groups configured below by default. You can still toggle this temporarily in Common Logs and Dashboard.",
+    "Excluded users": "Excluded users",
+    "Comma-separated usernames or user IDs (e.g. 1, akiyo or #1). Their records remain intact in \"Only Mine\" and direct username searches.": "Comma-separated usernames or user IDs (e.g. 1, akiyo or #1). Their records remain intact in \"Only Mine\" and direct username searches.",
+    "Excluded groups": "Excluded groups",
+    "Comma-separated self-use or internal testing group names to omit from site-wide totals.": "Comma-separated self-use or internal testing group names to omit from site-wide totals.",
+    "Exclude Self": "Exclude Self",
+    "Self-use usage is excluded from site-wide logs and totals. Click to include all.": "Self-use usage is excluded from site-wide logs and totals. Click to include all.",
+    "Showing all usage including self-use. Click to exclude configured self-use accounts/groups.": "Showing all usage including self-use. Click to exclude configured self-use accounts/groups.",
+    "Click to configure self-use accounts/groups excluded from site-wide stats": "Click to configure self-use accounts/groups excluded from site-wide stats"
   }
 }

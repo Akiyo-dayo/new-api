@@ -19,6 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 /* eslint-disable react-refresh/only-export-components */
 import { createContext, useContext, useState, type ReactNode } from 'react'
 
+import { useStatus } from '@/hooks/use-status'
 import { ROLE } from '@/lib/roles'
 import { useAuthStore } from '@/stores/auth-store'
 
@@ -48,6 +49,9 @@ interface UsageLogsContextValue {
   setSensitiveVisible: (visible: boolean) => void
   viewScope: LogsViewScope
   setViewScope: (scope: LogsViewScope) => void
+  statsExcludeConfigured: boolean
+  excludeSelf: boolean
+  setExcludeSelf: (exclude: boolean) => void
 }
 
 const UsageLogsContext = createContext<UsageLogsContextValue | undefined>(
@@ -55,6 +59,7 @@ const UsageLogsContext = createContext<UsageLogsContextValue | undefined>(
 )
 
 export function UsageLogsProvider({ children }: { children: ReactNode }) {
+  const { status } = useStatus()
   const [selectedUserId, setSelectedUserId] = useState<number | null>(null)
   const [userInfoDialogOpen, setUserInfoDialogOpen] = useState(false)
   const [affinityTarget, setAffinityTarget] =
@@ -62,6 +67,14 @@ export function UsageLogsProvider({ children }: { children: ReactNode }) {
   const [affinityDialogOpen, setAffinityDialogOpen] = useState(false)
   const [sensitiveVisible, setSensitiveVisible] = useState(true)
   const [viewScope, setViewScope] = useState<LogsViewScope>('all')
+  const [excludeSelfOverride, setExcludeSelfOverride] = useState<
+    boolean | null
+  >(null)
+
+  const statsExcludeConfigured = Boolean(status?.stats_exclude_configured)
+  const excludeSelf = statsExcludeConfigured
+    ? (excludeSelfOverride ?? Boolean(status?.stats_exclude_default ?? true))
+    : false
 
   return (
     <UsageLogsContext.Provider
@@ -78,6 +91,9 @@ export function UsageLogsProvider({ children }: { children: ReactNode }) {
         setSensitiveVisible,
         viewScope,
         setViewScope,
+        statsExcludeConfigured,
+        excludeSelf,
+        setExcludeSelf: setExcludeSelfOverride,
       }}
     >
       {children}

@@ -10,6 +10,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
 )
 
 const (
@@ -306,7 +307,7 @@ func normalizeRankingMode(mode string) rankingMode {
 }
 
 func (config rankingPeriodConfig) cacheKey() string {
-	return string(config.mode) + ":" + config.id
+	return string(config.mode) + ":" + config.id + ":" + operation_setting.GetLogSetting().ActiveStatsExclusion().CacheKey()
 }
 
 func buildRankingsSnapshot(config rankingPeriodConfig, now time.Time) (*RankingsResponse, error) {

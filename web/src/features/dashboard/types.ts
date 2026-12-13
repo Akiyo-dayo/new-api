@@ -191,6 +191,7 @@ export interface DashboardFilters {
   end_timestamp?: Date
   time_granularity?: TimeGranularity
   username?: string
+  exclude_self?: boolean
 }
 
 export type ConsumptionDistributionChartType = 'bar' | 'area'

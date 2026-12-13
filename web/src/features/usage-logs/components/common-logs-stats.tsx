@@ -52,10 +52,13 @@ export function CommonLogsStats() {
   const { t } = useTranslation()
   const { isAdminView: isAdmin } = useLogsViewScope()
   const searchParams = route.useSearch()
-  const { sensitiveVisible } = useUsageLogsContext()
+  const { sensitiveVisible, excludeSelf, statsExcludeConfigured } =
+    useUsageLogsContext()
+  const effectiveExcludeSelf =
+    isAdmin && statsExcludeConfigured ? excludeSelf : undefined
 
   const { data: stats, isLoading } = useQuery({
-    queryKey: ['usage-logs-stats', isAdmin, searchParams],
+    queryKey: ['usage-logs-stats', isAdmin, effectiveExcludeSelf, searchParams],
     queryFn: async () => {
       const params = buildApiParams({
         page: 1,
@@ -63,6 +66,7 @@ export function CommonLogsStats() {
         searchParams,
         columnFilters: [],
         isAdmin,
+        excludeSelf: effectiveExcludeSelf,
       })
 
       const result = isAdmin

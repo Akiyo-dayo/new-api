@@ -53,6 +53,9 @@ const logSettingsSchema = z.object({
   log_setting: z.object({
     user_export_enabled: z.boolean(),
     max_range_days: z.number().int().min(1),
+    stats_exclude_default: z.boolean(),
+    stats_exclude_users: z.string(),
+    stats_exclude_groups: z.string(),
   }),
   system_task_setting: z.object({
     retention_days: z.number().int().min(1),
@@ -66,6 +69,9 @@ type LogSettingsSectionProps = {
     LogConsumeEnabled: boolean
     'log_setting.user_export_enabled': boolean
     'log_setting.max_range_days': number
+    'log_setting.stats_exclude_default': boolean
+    'log_setting.stats_exclude_users': string
+    'log_setting.stats_exclude_groups': string
     'system_task_setting.retention_days': number
   }
 }
@@ -75,6 +81,7 @@ export function LogSettingsSection(props: LogSettingsSectionProps) {
   const updateOption = useUpdateOption()
   const recordingTitleId = useId()
   const searchTitleId = useId()
+  const statsExcludeTitleId = useId()
   const taskHistoryTitleId = useId()
   const formDefaults = useMemo<LogSettingsFormValues>(
     () => ({
@@ -83,6 +90,12 @@ export function LogSettingsSection(props: LogSettingsSectionProps) {
         user_export_enabled:
           props.defaultValues['log_setting.user_export_enabled'],
         max_range_days: props.defaultValues['log_setting.max_range_days'],
+        stats_exclude_default:
+          props.defaultValues['log_setting.stats_exclude_default'],
+        stats_exclude_users:
+          props.defaultValues['log_setting.stats_exclude_users'],
+        stats_exclude_groups:
+          props.defaultValues['log_setting.stats_exclude_groups'],
       },
       system_task_setting: {
         retention_days:
@@ -108,6 +121,18 @@ export function LogSettingsSection(props: LogSettingsSectionProps) {
         values.log_setting.user_export_enabled,
       ],
       ['log_setting.max_range_days', values.log_setting.max_range_days],
+      [
+        'log_setting.stats_exclude_default',
+        values.log_setting.stats_exclude_default,
+      ],
+      [
+        'log_setting.stats_exclude_users',
+        values.log_setting.stats_exclude_users.trim(),
+      ],
+      [
+        'log_setting.stats_exclude_groups',
+        values.log_setting.stats_exclude_groups.trim(),
+      ],
       [
         'system_task_setting.retention_days',
         values.system_task_setting.retention_days,
@@ -212,6 +237,87 @@ export function LogSettingsSection(props: LogSettingsSectionProps) {
                     <FormDescription>
                       {t(
                         'The longest time range a user can view at once in the logs and on the dashboard, and the longest range any export can cover.'
+                      )}
+                    </FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            </SettingsFormGrid>
+          </div>
+
+          <Separator />
+
+          <div
+            role='group'
+            aria-labelledby={statsExcludeTitleId}
+            className='flex min-w-0 flex-col gap-4'
+          >
+            <h4 id={statsExcludeTitleId} className='font-medium'>
+              {t('Site-wide statistics exclusion')}
+            </h4>
+            <FormField
+              control={form.control}
+              name='log_setting.stats_exclude_default'
+              render={({ field }) => (
+                <SettingsSwitchItem>
+                  <SettingsSwitchContent>
+                    <FormLabel>
+                      {t('Exclude self-use from site-wide stats by default')}
+                    </FormLabel>
+                    <FormDescription>
+                      {t(
+                        'When enabled, administrator common logs, dashboard analytics, and leaderboards exclude the users and groups configured below by default. You can still toggle this temporarily in Common Logs and Dashboard.'
+                      )}
+                    </FormDescription>
+                  </SettingsSwitchContent>
+                  <FormControl>
+                    <Switch
+                      checked={field.value}
+                      onCheckedChange={field.onChange}
+                    />
+                  </FormControl>
+                  <FormMessage />
+                </SettingsSwitchItem>
+              )}
+            />
+            <SettingsFormGrid>
+              <FormField
+                control={form.control}
+                name='log_setting.stats_exclude_users'
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>{t('Excluded users')}</FormLabel>
+                    <FormControl>
+                      <Input
+                        placeholder='1, akiyo'
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormDescription>
+                      {t(
+                        'Comma-separated usernames or user IDs (e.g. 1, akiyo or #1). Their records remain intact in "Only Mine" and direct username searches.'
+                      )}
+                    </FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <FormField
+                control={form.control}
+                name='log_setting.stats_exclude_groups'
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>{t('Excluded groups')}</FormLabel>
+                    <FormControl>
+                      <Input
+                        placeholder='self, internal'
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormDescription>
+                      {t(
+                        'Comma-separated self-use or internal testing group names to omit from site-wide totals.'
                       )}
                     </FormDescription>
                     <FormMessage />

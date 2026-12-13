@@ -3,6 +3,7 @@ package controller
 import (
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/i18n"
@@ -13,8 +14,27 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// resolveAdminStatsExclude returns whether site-wide admin queries should
+// exclude configured self-use accounts and groups. An explicit `exclude_self`
+// query parameter ("true"/"false"/"1"/"0") overrides `log_setting.stats_exclude_default`.
+func resolveAdminStatsExclude(c *gin.Context) bool {
+	setting := operation_setting.GetLogSetting()
+	if !setting.HasStatsExclusions() {
+		return false
+	}
+	raw := strings.TrimSpace(c.Query("exclude_self"))
+	if raw == "" {
+		return setting.StatsExcludeDefault
+	}
+	parsed, err := strconv.ParseBool(raw)
+	if err != nil {
+		return setting.StatsExcludeDefault
+	}
+	return parsed
+}
+
 // logFilterFromQuery reads the log search shared by the log list and the log
-// export. Username and channel are read only for administrators.
+// export. Username, channel, and self-use exclusion are read only for administrators.
 func logFilterFromQuery(c *gin.Context, admin bool) model.LogFilter {
 	logType, _ := strconv.Atoi(c.Query("type"))
 	startTimestamp, _ := strconv.ParseInt(c.Query("start_timestamp"), 10, 64)
@@ -33,6 +53,7 @@ func logFilterFromQuery(c *gin.Context, admin bool) model.LogFilter {
 	if admin {
 		filter.Username = c.Query("username")
 		filter.Channel, _ = strconv.Atoi(c.Query("channel"))
+		filter.ExcludeStats = resolveAdminStatsExclude(c)
 	}
 	return filter
 }
@@ -211,7 +232,7 @@ func GetLogsStat(c *gin.Context) {
 	modelMatch := c.DefaultQuery("model_match", model.LogModelMatchFuzzy)
 	channel, _ := strconv.Atoi(c.Query("channel"))
 	group := c.Query("group")
-	stat, err := model.SumUsedQuota(logType, startTimestamp, endTimestamp, modelName, modelMatch, username, tokenName, channel, group)
+	stat, err := model.SumUsedQuota(logType, startTimestamp, endTimestamp, modelName, modelMatch, username, tokenName, channel, group, resolveAdminStatsExclude(c))
 	if err != nil {
 		common.ApiError(c, err)
 		return
