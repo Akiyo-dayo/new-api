@@ -258,6 +258,7 @@ func updatePricing() {
 	// Models an ordinary channel serves: neither a task plugin channel nor a
 	// legacy channel type that one of the model's plugins claims.
 	ordinaryChannelModels := make(map[string]bool)
+	taskChannelModels := make(map[string]bool)
 
 	for _, ability := range enableAbilities {
 		groups, ok := modelGroupsMap[ability.Model]
@@ -266,15 +267,18 @@ func updatePricing() {
 			modelGroupsMap[ability.Model] = groups
 		}
 		groups.Add(ability.Group)
-		if ability.ChannelType == constant.ChannelTypeTaskPlugin || ordinaryChannelModels[ability.Model] {
+		if ability.ChannelType == constant.ChannelTypeTaskPlugin {
+			taskChannelModels[ability.Model] = true
 			continue
 		}
 		claimed := slices.ContainsFunc(pluginGeneration.PluginsByModel(ability.Model), func(plugin *jsplugin.LoadedPlugin) bool {
 			return slices.Contains(plugin.Meta.ChannelTypes, ability.ChannelType)
 		})
-		if !claimed {
-			ordinaryChannelModels[ability.Model] = true
+		if claimed {
+			taskChannelModels[ability.Model] = true
+			continue
 		}
+		ordinaryChannelModels[ability.Model] = true
 	}
 
 	//这里使用切片而不是Set，因为一个模型可能支持多个端点类型，并且第一个端点是优先使用端点
@@ -431,7 +435,9 @@ func updatePricing() {
 				usageModel = target.Declared
 			}
 		}
-		if ok && plugin != nil {
+		ordinaryOnlyNonTaskExpr := ordinaryChannelModels[model] && !taskChannelModels[model] &&
+			!(pricing.BillingMode == billing_setting.BillingModeTieredExpr && billingexpr.UsedVars(pricing.BillingExpr)["u"])
+		if ok && plugin != nil && !ordinaryOnlyNonTaskExpr {
 			usageSchema, usageExamples := plugin.Meta.UsageForModel(usageModel)
 			pricing.BillingUsageSchema = jsplugin.CloneUsageSchema(usageSchema)
 			pricing.BillingUsageExamples = jsplugin.CloneUsageExamples(usageExamples)

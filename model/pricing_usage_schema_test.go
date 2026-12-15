@@ -137,6 +137,45 @@ func TestPricingAliasCarriesPluginUsageSchemaAndTailExpr(t *testing.T) {
 	assert.Equal(t, "second", refreshed["alias-own-expr"].BillingUsageSchema["seconds"].Unit)
 }
 
+func TestPricingOrdinaryChannelTaskAliasOmitsUsageSchemaForFixedExpr(t *testing.T) {
+	resetPricingEndpointTestTables(t)
+	const pluginKey = "pricing-usage-probe"
+	source := pricingUsagePluginSource("1.0.0", `{
+  videos: {type: "number", unit: "count", description: "Generated videos."}
+}`)
+	_, err := jsplugin.DefaultRegistry.Register(source, jsplugin.Options{})
+	require.NoError(t, err)
+	t.Cleanup(func() { jsplugin.DefaultRegistry.Unregister(pluginKey) })
+
+	mapping := `{"pricing-usage-model@YTU":"pricing-usage-model"}`
+	channel := &Channel{
+		Id:           915,
+		Type:         constant.ChannelTypeGemini,
+		Key:          "key-915",
+		Status:       1,
+		Name:         "channel-915",
+		Models:       "pricing-usage-model@YTU",
+		ModelMapping: &mapping,
+	}
+	require.NoError(t, DB.Create(channel).Error)
+	insertPricingEndpointAbility(t, 915, "pricing-usage-model@YTU")
+	InitChannelCache()
+
+	saved := config.GlobalConfig.ExportAllConfigs()
+	t.Cleanup(func() { require.NoError(t, config.GlobalConfig.LoadFromDB(saved)) })
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+		"billing_setting.billing_mode": `{"pricing-usage-model@YTU":"tiered_expr"}`,
+		"billing_setting.billing_expr": `{"pricing-usage-model@YTU":"tier(\"base\", fixed(0.6))"}`,
+	}))
+	InvalidatePricingCache()
+
+	pricing := pricingByModel(GetPricing())
+	require.Contains(t, pricing, "pricing-usage-model@YTU")
+	assert.Equal(t, "tiered_expr", pricing["pricing-usage-model@YTU"].BillingMode)
+	assert.Equal(t, `tier("base", fixed(0.6))`, pricing["pricing-usage-model@YTU"].BillingExpr)
+	assert.Nil(t, pricing["pricing-usage-model@YTU"].BillingUsageSchema)
+}
+
 func pricingByModel(pricings []Pricing) map[string]Pricing {
 	result := make(map[string]Pricing, len(pricings))
 	for _, pricing := range pricings {
