@@ -414,6 +414,46 @@ describe('pricing controls', () => {
     expect(await screen.findByRole('button', { name: /Filter/ })).toHaveFocus()
   })
 
+  it('forwards groupDisplay categories and hidden hints into the mobile filter drawer', async () => {
+    const props: PricingToolbarProps = {
+      ...toolbarProps(),
+      groups: ['浅夜-GPT', '浅夜-促销国模', '免费渠道'],
+      groupRatios: { '浅夜-GPT': 0.3, '浅夜-促销国模': 0.15, 免费渠道: 0 },
+      groupDisplay: {
+        groups: [
+          { group: '浅夜-GPT', category: '外接GPT', hidden_by_default: false },
+          {
+            group: '浅夜-促销国模',
+            category: '外接国模',
+            hidden_by_default: false,
+          },
+          { group: '免费渠道', hidden_by_default: true },
+        ],
+        categories: [
+          { name: '外接GPT', default_expanded: true },
+          { name: '外接国模', default_expanded: false },
+        ],
+      },
+    }
+    const user = userEvent.setup()
+    render(<PricingToolbar {...props} />)
+    await user.click(screen.getByRole('button', { name: 'Filter' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Filter' })
+
+    expect(
+      within(dialog).getByRole('button', { name: /外接GPT\s*1/ })
+    ).toBeVisible()
+    expect(
+      within(dialog).getByRole('button', { name: /外接国模\s*1/ })
+    ).toBeVisible()
+    expect(
+      within(dialog).queryByRole('button', { name: /^浅夜\s*2$/ })
+    ).toBeNull()
+
+    const freeBtn = within(dialog).getByRole('button', { name: /免费渠道/ })
+    expect(freeBtn.getAttribute('title')).toContain('免费渠道 ·')
+  })
+
   it('keeps active filter chips on the Chisa neutral surface instead of secondary gold', () => {
     const props = {
       ...toolbarProps(),

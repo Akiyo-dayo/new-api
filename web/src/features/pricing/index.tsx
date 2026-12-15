@@ -260,6 +260,7 @@ export function Pricing() {
                 vendors={vendors || []}
                 groups={availableGroups}
                 groupRatios={groupRatio}
+                groupDisplay={groupDisplay}
                 tags={availableTags}
                 models={models || []}
                 hasActiveFilters={hasActiveFilters}
