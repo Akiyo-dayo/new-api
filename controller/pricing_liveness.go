@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relay/helper"
+	"github.com/QuantumNous/new-api/relaykit/relayconvert/kitutil"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/gin-gonic/gin"
@@ -536,6 +538,7 @@ func probeSingleChannelForPricing(
 
 	if rawErr != nil {
 		rawMsg := rawErr.Error()
+		redactedDetail := redactAdminProbeDetail(rawMsg, channel, result.context)
 		if errors.Is(rawErr, service.ErrInsufficientWalletQuota) ||
 			(result.newAPIError != nil && result.newAPIError.GetErrorCode() == types.ErrorCodeInsufficientUserQuota) {
 			return pricingModelChannelProbe{
@@ -546,11 +549,12 @@ func probeSingleChannelForPricing(
 				Reason:      "Insufficient balance to run model liveness check",
 				ChannelID:   channel.Id,
 				ChannelName: channel.Name,
-				Detail:      truncateProbeDetail(rawMsg),
+				Detail:      redactedDetail,
 			}
 		}
 		if errors.Is(chCtx.Err(), context.DeadlineExceeded) {
 			rawMsg = "timeout: " + rawMsg
+			redactedDetail = redactAdminProbeDetail(rawMsg, channel, result.context)
 		}
 		if strings.Contains(strings.ToLower(rawMsg), "channel test is not supported") {
 			return pricingModelChannelProbe{
@@ -561,7 +565,7 @@ func probeSingleChannelForPricing(
 				Reason:      "Channel type does not support live test",
 				ChannelID:   channel.Id,
 				ChannelName: channel.Name,
-				Detail:      truncateProbeDetail(rawMsg),
+				Detail:      redactedDetail,
 			}
 		}
 		return pricingModelChannelProbe{
@@ -572,7 +576,7 @@ func probeSingleChannelForPricing(
 			Reason:      sanitizePricingProbeError(rawMsg),
 			ChannelID:   channel.Id,
 			ChannelName: channel.Name,
-			Detail:      truncateProbeDetail(rawMsg),
+			Detail:      redactedDetail,
 		}
 	}
 
@@ -623,6 +627,59 @@ func sanitizePricingProbeError(raw string) string {
 	default:
 		return "Upstream request failed"
 	}
+}
+
+var (
+	probeKeyPrefixPattern   = regexp.MustCompile(`(?i)\b(sk|pk|rk|ak|gsk|xai|nvapi|hf|ghp|gho)-[A-Za-z0-9._-]{4,}`)
+	probeGoogleKeyPattern   = regexp.MustCompile(`\bAIza[0-9A-Za-z_-]{10,}\b`)
+	probeBearerPattern      = regexp.MustCompile(`(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{6,}`)
+	probeKeyParamPattern    = regexp.MustCompile(`(?i)\b(api[_-]?key|access[_-]?token|secret[_-]?key|x-api-key|authorization)\s*([:=])\s*(['"]?)[^\s'",;}]{4,}(['"]?)`)
+	probeAnyURLPattern      = regexp.MustCompile(`(?i)(?:https?|wss?)://[^\s"'<>()\[\]{}]+`)
+	probeDomainAfterPattern = regexp.MustCompile(`(?i)\b(?:https?://)?(?:[a-z0-9-]+\.)+(?:com|cn|net|org|io|ai|dev|app|fun|work|host|top|xyz|me|co|cc|vip|pro|cloud|site|online|tech|store|shop|icu|gg|uk|jp|de|fr)(?:/[^\s"'<>()\[\]{}]*)?`)
+)
+
+// redactAdminProbeDetail strips API keys, channel credentials, upstream hosts,
+// and external URLs even from admin diagnostic details so screenshots or
+// delegated admin views never leak upstream keys or upstream vendor websites.
+func redactAdminProbeDetail(raw string, channel *model.Channel, probeCtx *gin.Context) string {
+	masked := raw
+
+	// 1. Collect upstream addresses from synthetic probe context & channel config.
+	var upstreamAddrs []string
+	if probeCtx != nil {
+		upstreamAddrs = append(upstreamAddrs, common.UpstreamAddresses(probeCtx)...)
+	}
+	if channel != nil {
+		if baseURL := strings.TrimSpace(channel.GetBaseURL()); baseURL != "" {
+			upstreamAddrs = append(upstreamAddrs, baseURL)
+		}
+		if proxy := strings.TrimSpace(channel.GetSetting().Proxy); proxy != "" {
+			upstreamAddrs = append(upstreamAddrs, proxy)
+		}
+		// 2. Scrub the channel's own configured API key(s) verbatim.
+		for _, k := range channel.GetKeys() {
+			trimmed := strings.TrimSpace(k)
+			if len(trimmed) >= 4 {
+				masked = strings.ReplaceAll(masked, trimmed, "[REDACTED_KEY]")
+			}
+		}
+		if rawKey := strings.TrimSpace(channel.Key); len(rawKey) >= 4 && !strings.Contains(rawKey, "\n") {
+			masked = strings.ReplaceAll(masked, rawKey, "[REDACTED_KEY]")
+		}
+	}
+
+	// 3. Apply NewAPI's built-in upstream host, IP, and URL query/userinfo masking.
+	masked = kitutil.MaskSensitiveInfo(masked, upstreamAddrs...)
+
+	// 4. Scrub any remaining API key / Bearer token / URL / domain patterns.
+	masked = probeBearerPattern.ReplaceAllString(masked, "Bearer ***")
+	masked = probeKeyParamPattern.ReplaceAllString(masked, "${1}${2}${3}***${4}")
+	masked = probeKeyPrefixPattern.ReplaceAllString(masked, "${1}-***")
+	masked = probeGoogleKeyPattern.ReplaceAllString(masked, "AIza***")
+	masked = probeAnyURLPattern.ReplaceAllString(masked, "[REDACTED_URL]")
+	masked = probeDomainAfterPattern.ReplaceAllString(masked, "[REDACTED_HOST]")
+
+	return truncateProbeDetail(masked)
 }
 
 func truncateProbeDetail(raw string) string {

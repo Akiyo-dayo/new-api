@@ -158,36 +158,51 @@ function formatSummaryLabel(
     return t('Live check not supported')
   }
   if (result.total_channels === 0) {
-    return t('No enabled channels')
+    return t('No enabled routes')
   }
   if (result.status === 'healthy') {
-    if (result.total_channels > 1) {
-      const ratio = t('{{healthy}}/{{total}} available', {
-        healthy: result.healthy_channels,
-        total: result.tested_channels,
-      })
-      return minLatency
-        ? `${ratio} · ${t('Fastest {{latency}}', { latency: minLatency })}`
-        : ratio
-    }
     return minLatency ? `${t('Available')} · ${minLatency}` : t('Available')
   }
   if (result.status === 'degraded') {
-    const ratio = t('{{healthy}}/{{total}} available', {
+    const partial = t('Partially available ({{healthy}}/{{total}} routes)', {
       healthy: result.healthy_channels,
       total: result.tested_channels,
     })
-    return minLatency
-      ? `${ratio} · ${t('Fastest {{latency}}', { latency: minLatency })}`
-      : ratio
+    return minLatency ? `${partial} · ${minLatency}` : partial
   }
   if (result.total_channels > 1) {
-    return t('0/{{total}} unavailable', { total: result.tested_channels })
+    return `${t('Model unavailable')} · ${t('All {{total}} routes unavailable', { total: result.tested_channels })}`
   }
   const firstReason = result.channels[0]?.reason
   return firstReason
     ? `${t('Model unavailable')} · ${t(firstReason)}`
     : t('Model unavailable')
+}
+
+function formatBreakdownHeadline(
+  result: ModelLivenessResult,
+  t: ReturnType<typeof useTranslation>['t']
+): string {
+  if (result.status === 'unsupported') {
+    return t('Live check not supported')
+  }
+  if (result.total_channels === 0) {
+    return t('No enabled routes')
+  }
+  if (result.status === 'healthy') {
+    return result.tested_channels > 1
+      ? t('All {{total}} routes healthy', { total: result.tested_channels })
+      : t('Route healthy')
+  }
+  if (result.status === 'degraded') {
+    return t('{{healthy}} of {{total}} routes healthy', {
+      healthy: result.healthy_channels,
+      total: result.tested_channels,
+    })
+  }
+  return result.tested_channels > 1
+    ? t('All {{total}} routes unavailable', { total: result.tested_channels })
+    : t('Route unavailable')
 }
 
 function formatCompactGroupBadge(
@@ -214,20 +229,20 @@ function formatCompactGroupBadge(
     return { text: t('Unsupported'), className: tone.badge }
   }
   if (result.total_channels === 0) {
-    return { text: t('No channels'), className: tone.badge }
+    return { text: t('No routes'), className: tone.badge }
   }
   const latency = formatProbeLatency(result.min_latency_ms)
-  if (result.total_channels > 1) {
-    return {
-      text: latency
-        ? `${result.healthy_channels}/${result.tested_channels} · ${latency}`
-        : `${result.healthy_channels}/${result.tested_channels}`,
-      className: tone.badge,
-    }
-  }
   if (result.status === 'healthy') {
     return {
       text: latency ? `${t('Available')} · ${latency}` : t('Available'),
+      className: tone.badge,
+    }
+  }
+  if (result.status === 'degraded') {
+    return {
+      text: latency
+        ? `${t('Partially available')} · ${latency}`
+        : t('Partially available'),
       className: tone.badge,
     }
   }
@@ -256,12 +271,7 @@ function ChannelBreakdownList(props: { result: ModelLivenessResult }) {
           </span>
         </div>
         <div className='text-muted-foreground flex shrink-0 items-center gap-1.5 text-[11px]'>
-          <span>
-            {t('{{healthy}}/{{total}} available', {
-              healthy: result.healthy_channels,
-              total: result.tested_channels,
-            })}
-          </span>
+          <span>{formatBreakdownHeadline(result, t)}</span>
         </div>
       </div>
 
@@ -269,7 +279,9 @@ function ChannelBreakdownList(props: { result: ModelLivenessResult }) {
         <div className='bg-muted/40 text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md px-2 py-1 font-mono text-[11px] tabular-nums'>
           {minLatency && (
             <span>
-              {t('Fastest {{latency}}', { latency: minLatency })}
+              {result.healthy_channels > 1
+                ? t('Fastest {{latency}}', { latency: minLatency })
+                : t('Latency {{latency}}', { latency: minLatency })}
             </span>
           )}
           {result.healthy_channels > 1 && avgLatency && (
@@ -296,7 +308,7 @@ function ChannelBreakdownList(props: { result: ModelLivenessResult }) {
             const channelCost = formatProbeCost(ch.quota)
             const channelTitle = ch.channel_name
               ? `#${ch.channel_id} ${ch.channel_name}`
-              : t('Channel #{{index}}', { index: ch.index })
+              : t('Route #{{index}}', { index: ch.index })
             const statusText = getChannelStatusText(ch.status, t)
 
             return (
@@ -689,13 +701,16 @@ export const ModelLivenessResultBar = memo(function ModelLivenessResultBar(
           )}
           {showGroupPill && (
             <span
-              className='bg-background/60 max-w-24 shrink-0 truncate rounded px-1 py-0.5 text-[11px] font-medium'
+              className='bg-background/60 max-w-20 shrink-0 truncate rounded px-1 py-0.5 text-[11px] font-medium'
               title={displayGroup}
             >
               {displayGroup}
             </span>
           )}
-          <span className='truncate font-mono text-[11px] font-medium tabular-nums'>
+          <span
+            className='truncate font-mono text-[11px] font-medium tabular-nums'
+            title={summaryText}
+          >
             {summaryText}
           </span>
           <ChevronRight aria-hidden className='ml-auto size-3 shrink-0 opacity-60' />

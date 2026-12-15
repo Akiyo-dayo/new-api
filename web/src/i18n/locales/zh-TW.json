@@ -8368,6 +8368,17 @@
     "Cost {{cost}}": "本次扣費 {{cost}}",
     "Cost Free": "本次免費",
     "Billed from your account balance per succeeded channel and recorded in usage logs.": "測活將依成功渠道的實際用量從目前帳戶餘額扣費，並記入使用日誌。",
-    "Billed to your account and recorded in usage logs": "已從目前帳戶扣費並記入使用日誌"
+    "Billed to your account and recorded in usage logs": "已從目前帳戶扣費並記入使用日誌",
+    "Partially available": "部分可用",
+    "Partially available ({{healthy}}/{{total}} routes)": "部分可用 ({{healthy}}/{{total}}線路)",
+    "All {{total}} routes healthy": "{{total}} 條線路全部正常",
+    "Route healthy": "線路正常",
+    "{{healthy}} of {{total}} routes healthy": "{{total}} 條線路中 {{healthy}} 條正常",
+    "All {{total}} routes unavailable": "{{total}} 條線路均異常",
+    "Route unavailable": "線路異常",
+    "No enabled routes": "暫無可用線路",
+    "No routes": "無線路",
+    "Route #{{index}}": "線路 #{{index}}",
+    "Latency {{latency}}": "延遲 {{latency}}"
   }
 }

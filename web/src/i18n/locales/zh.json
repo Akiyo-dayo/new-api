@@ -8368,6 +8368,17 @@
     "Cost {{cost}}": "本次扣费 {{cost}}",
     "Cost Free": "本次免费",
     "Billed from your account balance per succeeded channel and recorded in usage logs.": "测活将按成功渠道的实际用量从当前账户余额扣费，并记入使用日志。",
-    "Billed to your account and recorded in usage logs": "已从当前账户扣费并计入使用日志"
+    "Billed to your account and recorded in usage logs": "已从当前账户扣费并计入使用日志",
+    "Partially available": "部分可用",
+    "Partially available ({{healthy}}/{{total}} routes)": "部分可用 ({{healthy}}/{{total}}线路)",
+    "All {{total}} routes healthy": "{{total}} 条线路全部正常",
+    "Route healthy": "线路正常",
+    "{{healthy}} of {{total}} routes healthy": "{{total}} 条线路中 {{healthy}} 条正常",
+    "All {{total}} routes unavailable": "{{total}} 条线路均异常",
+    "Route unavailable": "线路异常",
+    "No enabled routes": "暂无可用线路",
+    "No routes": "无线路",
+    "Route #{{index}}": "线路 #{{index}}",
+    "Latency {{latency}}": "延迟 {{latency}}"
   }
 }

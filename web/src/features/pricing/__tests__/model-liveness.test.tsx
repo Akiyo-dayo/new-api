@@ -167,7 +167,7 @@ describe('model card liveness check', () => {
 
     await waitFor(() => {
       expect(screen.getByRole('status')).toHaveTextContent(
-        '2/3 available · Fastest 420ms'
+        'Partially available (2/3 routes) · 420ms'
       )
     })
 
@@ -178,9 +178,10 @@ describe('model card liveness check', () => {
     await user.click(
       screen.getByRole('button', { name: 'View channel liveness details' })
     )
-    expect(await screen.findByText('Channel #1')).toBeVisible()
-    expect(screen.getByText('Channel #2')).toBeVisible()
-    expect(screen.getByText('Channel #3')).toBeVisible()
+    expect(await screen.findByText('Route #1')).toBeVisible()
+    expect(screen.getByText('Route #2')).toBeVisible()
+    expect(screen.getByText('Route #3')).toBeVisible()
+    expect(screen.getByText('2 of 3 routes healthy')).toBeVisible()
     expect(screen.getByText(/Cost \$0\.001/)).toBeVisible()
     expect(
       screen.getByText('Billed to your account and recorded in usage logs')

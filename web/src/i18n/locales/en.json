@@ -8368,6 +8368,17 @@
     "Cost {{cost}}": "Cost {{cost}}",
     "Cost Free": "Cost Free",
     "Billed from your account balance per succeeded channel and recorded in usage logs.": "Billed from your account balance per succeeded channel and recorded in usage logs.",
-    "Billed to your account and recorded in usage logs": "Billed to your account and recorded in usage logs"
+    "Billed to your account and recorded in usage logs": "Billed to your account and recorded in usage logs",
+    "Partially available": "Partially available",
+    "Partially available ({{healthy}}/{{total}} routes)": "Partially available ({{healthy}}/{{total}} routes)",
+    "All {{total}} routes healthy": "All {{total}} routes healthy",
+    "Route healthy": "Route healthy",
+    "{{healthy}} of {{total}} routes healthy": "{{healthy}} of {{total}} routes healthy",
+    "All {{total}} routes unavailable": "All {{total}} routes unavailable",
+    "Route unavailable": "Route unavailable",
+    "No enabled routes": "No enabled routes",
+    "No routes": "No routes",
+    "Route #{{index}}": "Route #{{index}}",
+    "Latency {{latency}}": "Latency {{latency}}"
   }
 }

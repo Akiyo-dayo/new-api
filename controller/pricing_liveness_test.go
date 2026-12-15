@@ -167,6 +167,33 @@ func TestPricingModelMultiChannelAggregationPrivacyAndNoCrossUserCache(t *testin
 	assert.Equal(t, "secret-upstream-1", adminResp.Data.Channels[0].ChannelName)
 	assert.Equal(t, 102, adminResp.Data.Channels[1].ChannelID)
 	assert.Contains(t, adminResp.Data.Channels[1].Detail, "429")
+	assert.NotContains(t, adminRec.Body.String(), "sk-secret", "even admin detail must scrub sk- keys")
+	assert.NotContains(t, adminRec.Body.String(), "secret.example", "even admin detail must scrub upstream URLs")
+}
+
+func TestRedactAdminProbeDetailMasksKeysAndUpstreamDomains(t *testing.T) {
+	baseURL := "https://cheap-upstream.qianye.host/v1"
+	ch := &model.Channel{
+		Id:      99,
+		Name:    "test-ch",
+		Key:     "custom-secret-token-9988\nsk-live-abcdef123456",
+		BaseURL: &baseURL,
+	}
+	raw := `bad response status code 401, message: Invalid API key provided: sk-hidden-test and custom-secret-token-9988 (Bearer eyJhbGciOiJIUzI1NiJ9), visit https://cheap-upstream.qianye.host/topup or promo.vendor-site.com/buy (AIzaSyDUMMYKEY123456789)`
+
+	redacted := redactAdminProbeDetail(raw, ch, nil)
+
+	assert.NotContains(t, redacted, "sk-hidden-test")
+	assert.NotContains(t, redacted, "custom-secret-token-9988")
+	assert.NotContains(t, redacted, "eyJhbGciOiJIUzI1NiJ9")
+	assert.NotContains(t, redacted, "AIzaSyDUMMYKEY123456789")
+	assert.NotContains(t, redacted, "cheap-upstream")
+	assert.NotContains(t, redacted, "qianye.host")
+	assert.NotContains(t, redacted, "vendor-site.com")
+	assert.Contains(t, redacted, "401")
+	assert.Contains(t, redacted, "sk-***")
+	assert.Contains(t, redacted, "[REDACTED_KEY]")
+	assert.Contains(t, redacted, "[REDACTED_URL]")
 }
 
 func TestPricingModelSameUserDoubleClickCoalescesWhileDistinctUsersProbeIndependently(t *testing.T) {
