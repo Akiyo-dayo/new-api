@@ -288,3 +288,9 @@ func SearchRateLimit() func(c *gin.Context) {
 	}
 	return userRateLimitFactory(common.SearchRateLimitNum, common.SearchRateLimitDuration, "SR")
 }
+
+// PricingTestRateLimit limits per-user model-square liveness probes so users can
+// check multiple cards interactively while preventing upstream probing abuse.
+func PricingTestRateLimit() func(c *gin.Context) {
+	return userRateLimitFactory(15, 60, "PT")
+}

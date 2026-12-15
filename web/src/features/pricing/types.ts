@@ -212,3 +212,49 @@ export type PriceType =
   | 'audio_input'
   | 'audio_output'
 export type QuotaType = 0 | 1 // 0: token-based, 1: per-request
+
+export type ModelLivenessStatus =
+  | 'healthy'
+  | 'degraded'
+  | 'unavailable'
+  | 'unsupported'
+
+export type ModelLivenessChannelStatus =
+  | 'healthy'
+  | 'unhealthy'
+  | 'unsupported'
+
+export type ModelLivenessChannelResult = {
+  index: number
+  status: ModelLivenessChannelStatus
+  latency_ms: number
+  quota?: number
+  reason?: string
+  channel_id?: number
+  channel_name?: string
+  detail?: string
+}
+
+export type ModelLivenessResult = {
+  model: string
+  group: string
+  status: ModelLivenessStatus
+  total_channels: number
+  tested_channels: number
+  healthy_channels: number
+  unhealthy_channels: number
+  unsupported_channels: number
+  truncated: boolean
+  min_latency_ms?: number
+  avg_latency_ms?: number
+  total_quota: number
+  remaining_quota?: number
+  checked_at: number
+  channels: ModelLivenessChannelResult[]
+}
+
+export type TestPricingModelResponse = {
+  success: boolean
+  message?: string
+  data?: ModelLivenessResult
+}

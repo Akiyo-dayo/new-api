@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -33,14 +34,16 @@ import (
 
 	"github.com/MoeForge/moego/ojson"
 	"github.com/samber/lo"
+	"github.com/shopspring/decimal"
 
 	"github.com/gin-gonic/gin"
 )
 
 type testResult struct {
-	context     *gin.Context
-	localErr    error
-	newAPIError *types.NewAPIError
+	context      *gin.Context
+	localErr     error
+	newAPIError  *types.NewAPIError
+	chargedQuota int
 }
 
 func normalizeChannelTestEndpoint(channel *model.Channel, endpointType string) string {
@@ -100,7 +103,54 @@ func resolveChannelTestUserID(c *gin.Context) (int, error) {
 	return rootUser.Id, nil
 }
 
+func advancedCustomTestEndpoint(channel *model.Channel, requestPath, modelName string) (endpoint constant.EndpointType, ok bool) {
+	if channel == nil || channel.Type != constant.ChannelTypeAdvancedCustom {
+		return "", false
+	}
+	cfg := channel.GetOtherSettings().AdvancedCustom
+	if cfg == nil || cfg.SupportsPathForModel(requestPath, modelName) {
+		return "", false
+	}
+	for _, ep := range providerTestEndpoints {
+		info, hasInfo := common.GetDefaultEndpointInfo(ep)
+		if !hasInfo {
+			continue
+		}
+		if cfg.SupportsPathForModel(strings.ReplaceAll(info.Path, "{model}", modelName), modelName) {
+			return ep, true
+		}
+	}
+	return "", false
+}
+
+type channelTestOptions struct {
+	TestUserID      int
+	TestModel       string
+	EndpointType    string
+	IsStream        bool
+	GroupOverride   string
+	SkipConsumeLog  bool
+	BillCaller      bool
+	TokenName       string
+	LogContent      string
+	CallerRequestID string
+	CallerClientIP  string
+}
+
 func testChannel(ctx context.Context, channel *model.Channel, testUserID int, testModel string, endpointType string, isStream bool) testResult {
+	return testChannelWithOptions(ctx, channel, channelTestOptions{
+		TestUserID:   testUserID,
+		TestModel:    testModel,
+		EndpointType: endpointType,
+		IsStream:     isStream,
+	})
+}
+
+func testChannelWithOptions(ctx context.Context, channel *model.Channel, opts channelTestOptions) testResult {
+	testUserID := opts.TestUserID
+	testModel := opts.TestModel
+	endpointType := opts.EndpointType
+	isStream := opts.IsStream
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -174,7 +224,7 @@ func testChannel(ctx context.Context, channel *model.Channel, testUserID int, te
 		}
 
 		// responses-only models
-		if strings.Contains(strings.ToLower(testModel), "codex") {
+		if strings.Contains(strings.ToLower(testModel), "codex") || common.IsOpenAIResponseOnlyModel(testModel) {
 			requestPath = "/v1/responses"
 		}
 
@@ -188,12 +238,25 @@ func testChannel(ctx context.Context, channel *model.Channel, testUserID int, te
 			requestPath = strings.ReplaceAll(endpointInfo.Path, "{model}", testModel)
 		}
 	}
+	if channel.Type == constant.ChannelTypeAdvancedCustom && endpointType == "" {
+		if endpoint, ok := advancedCustomTestEndpoint(channel, requestPath, testModel); ok {
+			endpointType = string(endpoint)
+			endpointInfo, _ := common.GetDefaultEndpointInfo(endpoint)
+			requestPath = strings.ReplaceAll(endpointInfo.Path, "{model}", testModel)
+		}
+	}
 	// Gemini 原生流式通过 URL action（:streamGenerateContent）表达而非请求体字段，
 	// GeminiChatRequest.IsStream 依据请求 URL 判定，合成请求路径需与生产入口保持一致
 	if isStream && constant.EndpointType(endpointType) == constant.EndpointTypeGemini {
 		requestPath = strings.Replace(requestPath, ":generateContent", ":streamGenerateContent", 1)
 	}
 	c.Request = httptest.NewRequestWithContext(ctx, http.MethodPost, requestPath, nil)
+	if opts.CallerClientIP != "" {
+		c.Request.RemoteAddr = net.JoinHostPort(opts.CallerClientIP, "0")
+	}
+	if opts.CallerRequestID != "" {
+		c.Set(common.RequestIdKey, opts.CallerRequestID)
+	}
 
 	cache, err := model.GetUserCache(testUserID)
 	if err != nil {
@@ -209,7 +272,10 @@ func testChannel(ctx context.Context, channel *model.Channel, testUserID int, te
 	c.Request.Header.Set("Content-Type", "application/json")
 	c.Set("channel", channel.Type)
 	c.Set("base_url", channel.GetBaseURL())
-	group, _ := model.GetUserGroup(testUserID, false)
+	group := strings.TrimSpace(opts.GroupOverride)
+	if group == "" {
+		group, _ = model.GetUserGroup(testUserID, false)
+	}
 	c.Set("group", group)
 
 	newAPIError := middleware.SetupContextForSelectedChannel(c, channel, testModel)
@@ -339,12 +405,49 @@ func testChannel(ctx context.Context, channel *model.Channel, testUserID int, te
 	//logInfo.ApiKey = ""
 	common.SysLog(common.LogText("testing channel %d with model %s , info %+v ", channel.Id, testModel, info.ToString()))
 
-	priceData, err := helper.ModelPriceHelper(c, info, 0, request.GetTokenCountMeta())
-	if err != nil {
-		return testResult{
-			context:     c,
-			localErr:    err,
-			newAPIError: types.NewError(err, types.ErrorCodeModelPriceError, types.ErrOptionWithStatusCode(http.StatusBadRequest)),
+	var priceData hosttypes.PriceData
+	if !opts.SkipConsumeLog || opts.BillCaller {
+		estimatedPromptTokens := 0
+		if opts.BillCaller {
+			estimatedPromptTokens = pricingProbeEstimatedPromptTokens
+		}
+		priceData, err = helper.ModelPriceHelper(c, info, estimatedPromptTokens, request.GetTokenCountMeta())
+		if err != nil {
+			return testResult{
+				context:     c,
+				localErr:    err,
+				newAPIError: types.NewError(err, types.ErrorCodeModelPriceError, types.ErrOptionWithStatusCode(http.StatusBadRequest)),
+			}
+		}
+	}
+
+	reservedQuota := 0
+	settled := false
+	if opts.BillCaller {
+		reservedQuota = resolveBillableTestReserveQuota(info, priceData)
+		if reservedQuota > 0 {
+			reserved, reserveErr := model.TryReserveUserQuota(testUserID, reservedQuota)
+			if reserveErr != nil {
+				return testResult{
+					context:     c,
+					localErr:    reserveErr,
+					newAPIError: types.NewError(reserveErr, types.ErrorCodeUpdateDataError, types.ErrOptionWithSkipRetry()),
+				}
+			}
+			if !reserved {
+				return testResult{
+					context:     c,
+					localErr:    service.ErrInsufficientWalletQuota,
+					newAPIError: types.NewErrorWithStatusCode(service.ErrInsufficientWalletQuota, types.ErrorCodeInsufficientUserQuota, http.StatusForbidden, types.ErrOptionWithSkipRetry()),
+				}
+			}
+			defer func() {
+				if !settled && reservedQuota > 0 {
+					if refundErr := model.IncreaseUserQuota(testUserID, reservedQuota, false); refundErr != nil {
+						common.SysError(common.LogText("failed to refund pricing probe reserved quota (userId=%d, amount=%d): %v", testUserID, reservedQuota, refundErr))
+					}
+				}
+			}()
 		}
 	}
 
@@ -542,29 +645,77 @@ func testChannel(ctx context.Context, channel *model.Channel, testUserID int, te
 	}
 	info.SetEstimatePromptTokens(usage.PromptTokens)
 
-	quota, tieredResult := settleTestQuota(info, priceData, usage)
-	tok := time.Now()
-	milliseconds := tok.Sub(tik).Milliseconds()
-	consumedTime := float64(milliseconds) / 1000.0
-	other := buildTestLogOther(c, info, priceData, usage, tieredResult)
-	model.RecordConsumeLog(c, testUserID, model.RecordConsumeLogParams{
-		ChannelId:        channel.Id,
-		PromptTokens:     usage.PromptTokens,
-		CompletionTokens: usage.CompletionTokens,
-		ModelName:        info.OriginModelName,
-		TokenName:        "Model test",
-		Quota:            quota,
-		Content:          []*common.Message{common.NewMessage("Model test")},
-		UseTimeSeconds:   int(consumedTime),
-		IsStream:         info.IsStream,
-		Group:            info.UsingGroup,
-		Other:            other,
-	})
+	chargedQuota := 0
+	if opts.BillCaller {
+		quota, tieredResult := settleBillableTestQuota(info, priceData, usage)
+		delta := quota - reservedQuota
+		chargedQuota = quota
+		if delta > 0 {
+			if settleErr := model.DecreaseUserQuota(testUserID, delta, false); settleErr != nil {
+				common.SysError(common.LogText("failed to settle pricing probe quota delta (userId=%d, delta=%d): %v", testUserID, delta, settleErr))
+				chargedQuota = reservedQuota
+			}
+		} else if delta < 0 {
+			if settleErr := model.IncreaseUserQuota(testUserID, -delta, false); settleErr != nil {
+				common.SysError(common.LogText("failed to refund pricing probe quota delta (userId=%d, delta=%d): %v", testUserID, -delta, settleErr))
+				chargedQuota = reservedQuota
+			}
+		}
+		settled = true
+		model.UpdateUserUsedQuotaAndRequestCount(testUserID, chargedQuota)
+		model.UpdateChannelUsedQuota(channel.Id, chargedQuota)
+
+		tok := time.Now()
+		milliseconds := tok.Sub(tik).Milliseconds()
+		consumedTime := float64(milliseconds) / 1000.0
+		tokenName := strings.TrimSpace(opts.TokenName)
+		if tokenName == "" {
+			tokenName = "Model liveness test"
+		}
+		logContent := strings.TrimSpace(opts.LogContent)
+		if logContent == "" {
+			logContent = tokenName
+		}
+		other := buildTestLogOther(c, info, priceData, usage, tieredResult)
+		model.RecordConsumeLog(c, testUserID, model.RecordConsumeLogParams{
+			ChannelId:        channel.Id,
+			PromptTokens:     usage.PromptTokens,
+			CompletionTokens: usage.CompletionTokens,
+			ModelName:        info.OriginModelName,
+			TokenName:        tokenName,
+			Quota:            chargedQuota,
+			Content:          []*common.Message{common.NewMessage(logContent)},
+			UseTimeSeconds:   int(consumedTime),
+			IsStream:         info.IsStream,
+			Group:            info.UsingGroup,
+			Other:            other,
+		})
+	} else if !opts.SkipConsumeLog {
+		quota, tieredResult := settleTestQuota(info, priceData, usage)
+		tok := time.Now()
+		milliseconds := tok.Sub(tik).Milliseconds()
+		consumedTime := float64(milliseconds) / 1000.0
+		other := buildTestLogOther(c, info, priceData, usage, tieredResult)
+		model.RecordConsumeLog(c, testUserID, model.RecordConsumeLogParams{
+			ChannelId:        channel.Id,
+			PromptTokens:     usage.PromptTokens,
+			CompletionTokens: usage.CompletionTokens,
+			ModelName:        info.OriginModelName,
+			TokenName:        "Model test",
+			Quota:            quota,
+			Content:          []*common.Message{common.NewMessage("Model test")},
+			UseTimeSeconds:   int(consumedTime),
+			IsStream:         info.IsStream,
+			Group:            info.UsingGroup,
+			Other:            other,
+		})
+	}
 	common.SysLog(common.LogText("testing channel #%d, response: \n%s", channel.Id, string(respBody)))
 	return testResult{
-		context:     c,
-		localErr:    nil,
-		newAPIError: nil,
+		context:      c,
+		localErr:     nil,
+		newAPIError:  nil,
+		chargedQuota: chargedQuota,
 	}
 }
 
@@ -602,6 +753,96 @@ func settleTestQuota(info *relaycommon.RelayInfo, priceData hosttypes.PriceData,
 	}
 
 	return common.QuotaFromFloat(priceData.ModelPrice * common.QuotaPerUnit), nil
+}
+
+const pricingProbeEstimatedPromptTokens = 10
+
+func isFreeProbeModel(info *relaycommon.RelayInfo, priceData hosttypes.PriceData) bool {
+	if priceData.FreeModel || priceData.GroupRatioInfo.GroupRatio == 0 {
+		return true
+	}
+	if info != nil && info.TieredBillingSnapshot != nil {
+		return false
+	}
+	if priceData.UsePrice {
+		return priceData.ModelPrice <= 0
+	}
+	return priceData.ModelRatio <= 0
+}
+
+func resolveBillableTestReserveQuota(info *relaycommon.RelayInfo, priceData hosttypes.PriceData) int {
+	if isFreeProbeModel(info, priceData) {
+		return 0
+	}
+	if priceData.QuotaToPreConsume > 0 {
+		return priceData.QuotaToPreConsume
+	}
+	return 1
+}
+
+// settleBillableTestQuota computes exact user-billable quota for a succeeded
+// liveness probe using decimal arithmetic and the effective group ratio
+// (including user-group special overrides), matching service/text_quota.go.
+func settleBillableTestQuota(info *relaycommon.RelayInfo, priceData hosttypes.PriceData, usage *dto.Usage) (int, *billingexpr.TieredResult) {
+	if priceData.GroupRatioInfo.GroupRatio == 0 {
+		return 0, nil
+	}
+
+	if usage != nil && info != nil && info.TieredBillingSnapshot != nil {
+		isClaudeUsageSemantic := usage.UsageSemantic == "anthropic" || info.GetFinalRequestRelayFormat() == types.RelayFormatClaude
+		usedVars := billingexpr.UsedVars(info.TieredBillingSnapshot.ExprString)
+		if ok, quota, result := service.TryTieredSettle(info, service.BuildTieredTokenParams(usage, isClaudeUsageSemantic, usedVars)); ok {
+			return quota, result
+		}
+	}
+
+	dGroupRatio := decimal.NewFromFloat(priceData.GroupRatioInfo.GroupRatio)
+	if priceData.UsePrice {
+		quotaDec := decimal.NewFromFloat(priceData.ModelPrice).
+			Mul(decimal.NewFromFloat(common.QuotaPerUnit)).
+			Mul(dGroupRatio)
+		quotaDec = priceData.ApplyOtherRatiosToDecimal(quotaDec)
+		quota, _ := common.QuotaFromDecimalChecked(quotaDec)
+		return quota, nil
+	}
+
+	if usage == nil {
+		return 0, nil
+	}
+
+	dModelRatio := decimal.NewFromFloat(priceData.ModelRatio)
+	ratio := dModelRatio.Mul(dGroupRatio)
+	dPrompt := decimal.NewFromInt(int64(usage.PromptTokens))
+	dCached := decimal.NewFromInt(int64(usage.PromptTokensDetails.CachedTokens))
+	dCompletion := decimal.NewFromInt(int64(usage.CompletionTokens))
+	dCompletionRatio := decimal.NewFromFloat(priceData.CompletionRatio)
+	dCacheRatio := decimal.NewFromFloat(priceData.CacheRatio)
+
+	promptQuota := dPrompt
+	if !dCached.IsZero() {
+		isClaude := usage.UsageSemantic == "anthropic" || (info != nil && info.GetFinalRequestRelayFormat() == types.RelayFormatClaude)
+		basePrompt := dPrompt
+		if !isClaude {
+			basePrompt = basePrompt.Sub(dCached)
+			if basePrompt.IsNegative() {
+				basePrompt = decimal.Zero
+			}
+		}
+		promptQuota = basePrompt.Add(dCached.Mul(dCacheRatio))
+	}
+
+	quotaDec := promptQuota.Add(dCompletion.Mul(dCompletionRatio)).Mul(ratio)
+	quotaDec = priceData.ApplyOtherRatiosToDecimal(quotaDec)
+
+	hasUsage := usage.PromptTokens+usage.CompletionTokens > 0 || !dCached.IsZero()
+	if !hasUsage {
+		return 0, nil
+	}
+	if !ratio.IsZero() && quotaDec.LessThanOrEqual(decimal.Zero) {
+		quotaDec = decimal.NewFromInt(1)
+	}
+	quota, _ := common.QuotaFromDecimalChecked(quotaDec)
+	return quota, nil
 }
 
 func buildTestLogOther(c *gin.Context, info *relaycommon.RelayInfo, priceData hosttypes.PriceData, usage *dto.Usage, tieredResult *billingexpr.TieredResult) *model.LogOther {
@@ -848,8 +1089,8 @@ func buildTestRequest(model string, endpointType string, channel *model.Channel,
 		}
 	}
 
-	// Responses-only models (e.g. codex series)
-	if strings.Contains(strings.ToLower(model), "codex") {
+	// Responses-only models (e.g. codex series, o3-pro)
+	if strings.Contains(strings.ToLower(model), "codex") || common.IsOpenAIResponseOnlyModel(model) {
 		return &dto.OpenAIResponsesRequest{
 			Model:  model,
 			Input:  json.RawMessage(`[{"role":"user","content":"hi"}]`),

@@ -36,6 +36,7 @@ import {
 } from './components'
 import { EXCLUDED_GROUPS, VIEW_MODES } from './constants'
 import { useFilters } from './hooks/use-filters'
+import { useModelLiveness } from './hooks/use-model-liveness'
 import { usePricingData } from './hooks/use-pricing-data'
 
 export function Pricing() {
@@ -44,6 +45,7 @@ export function Pricing() {
   const [selectedModelName, setSelectedModelName] = useState<string | null>(
     null
   )
+  const liveness = useModelLiveness()
 
   const {
     models,
@@ -136,6 +138,8 @@ export function Pricing() {
           tokenUnit={tokenUnit}
           showRechargePrice={showRechargePrice}
           selectedGroup={groupFilter}
+          groupRatio={groupRatio}
+          liveness={liveness}
         />
       )
     }

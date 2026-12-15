@@ -138,3 +138,26 @@ func HeaderNavModulePublicOrUserAuth(module string) gin.HandlerFunc {
 		TryUserAuth()(c)
 	}
 }
+
+// HeaderNavModuleRequireUserAuth enforces that the header nav module is enabled
+// (keeping root Authorization access for disabled pricing, matching
+// HeaderNavModuleAuth) and always requires an authenticated user.
+func HeaderNavModuleRequireUserAuth(module string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		access := getHeaderNavAccess(module)
+		if !access.Enabled {
+			if module == "pricing" && c.GetHeader("Authorization") != "" {
+				RootAuth()(c)
+				return
+			}
+			c.JSON(http.StatusForbidden, gin.H{
+				"success": false,
+				"message": fmt.Sprintf("%s is disabled", module),
+			})
+			c.Abort()
+			return
+		}
+
+		UserAuth()(c)
+	}
+}
