@@ -177,6 +177,14 @@ export function BotAuditConsole() {
 
   // Settings
   const [settings, setSettings] = useState<BotOpsSettings | null>(null)
+  const [amountDrafts, setAmountDrafts] = useState({
+    maxSingleAdmin: '10000',
+    globalDailyDrop: '100',
+    dropMin: '0.10',
+    dropMax: '2.00',
+    groupCheckinMin: '0.10',
+    groupCheckinMax: '1.00',
+  })
   const [savingSettings, setSavingSettings] = useState(false)
 
   // Bindings
@@ -235,15 +243,30 @@ export function BotAuditConsole() {
     try {
       const res = await getBotOpsSettings()
       if (res.success && res.data) {
-        setSettings(res.data.settings)
+        const s = res.data.settings
+        const qpu =
+          res.data.quota_per_unit > 0 ? res.data.quota_per_unit : quotaPerUnit
+        setSettings(s)
         if (res.data.quota_per_unit > 0) {
           setQuotaPerUnit(res.data.quota_per_unit)
         }
+        const fmtDraft = (q: number) => {
+          const val = q / qpu
+          return Number.isInteger(val) ? String(val) : val.toFixed(2)
+        }
+        setAmountDrafts({
+          maxSingleAdmin: fmtDraft(s.max_single_admin_quota),
+          globalDailyDrop: fmtDraft(s.global_daily_drop_quota),
+          dropMin: fmtDraft(s.drop_min_quota),
+          dropMax: fmtDraft(s.drop_max_quota),
+          groupCheckinMin: fmtDraft(s.group_checkin_min_quota),
+          groupCheckinMax: fmtDraft(s.group_checkin_max_quota),
+        })
       }
     } catch {
       toast.error('加载配额与策略配置失败')
     }
-  }, [])
+  }, [quotaPerUnit])
 
   const loadBindings = useCallback(async () => {
     try {
@@ -440,13 +463,55 @@ export function BotAuditConsole() {
 
   const handleSaveSettings = async () => {
     if (!settings) return
+    const parseAmountToQuota = (raw: string, label: string, allowZero = false) => {
+      const n = Number.parseFloat((raw || '').trim())
+      if (!Number.isFinite(n) || n < 0 || (!allowZero && n <= 0)) {
+        toast.error(`${label}必须是${allowZero ? '大于等于 0' : '大于 0'}的数字`)
+        return null
+      }
+      return Math.round(n * quotaPerUnit)
+    }
+    const maxSingle = parseAmountToQuota(amountDrafts.maxSingleAdmin, '单笔管理员操作硬上限')
+    const globalDaily = parseAmountToQuota(amountDrafts.globalDailyDrop, '全站每日随机掉落总上限', true)
+    const dropMin = parseAmountToQuota(amountDrafts.dropMin, '单次随机掉落最小额')
+    const dropMax = parseAmountToQuota(amountDrafts.dropMax, '单次随机掉落最大额')
+    const chkMin = parseAmountToQuota(amountDrafts.groupCheckinMin, '群签到最小奖励', true)
+    const chkMax = parseAmountToQuota(amountDrafts.groupCheckinMax, '群签到最大奖励', true)
+    if (
+      maxSingle === null ||
+      globalDaily === null ||
+      dropMin === null ||
+      dropMax === null ||
+      chkMin === null ||
+      chkMax === null
+    ) {
+      return
+    }
+    if (dropMax < dropMin) {
+      toast.error('单次随机掉落最大额不能小于最小额')
+      return
+    }
+    if (chkMax < chkMin) {
+      toast.error('群签到最大奖励不能小于最小奖励')
+      return
+    }
+    const payload: BotOpsSettings = {
+      ...settings,
+      max_single_admin_quota: maxSingle,
+      global_daily_drop_quota: globalDaily,
+      drop_min_quota: dropMin,
+      drop_max_quota: dropMax,
+      group_checkin_min_quota: chkMin,
+      group_checkin_max_quota: chkMax,
+    }
     setSavingSettings(true)
     try {
-      const res = await updateBotOpsSettings(settings)
+      const res = await updateBotOpsSettings(payload)
       if (!res.success) {
         toast.error(res.message || '保存配置失败')
         return
       }
+      setSettings(payload)
       toast.success('智械审计台全局策略已保存生效')
       void loadOverview()
     } catch {
@@ -955,7 +1020,7 @@ export function BotAuditConsole() {
                       全局配额与风控策略
                     </CardTitle>
                     <CardDescription>
-                      按站内 1:1 数值口径（1 单位 = {quotaPerUnit} quota）配置硬上限与冷却规则
+                      所有金额直接按站内余额（¥ / $ 1:1 数值口径）填写，系统自动换算，无需手算 NewAPI 内部额度
                     </CardDescription>
                   </CardHeader>
                   <CardContent className='space-y-5'>
@@ -976,40 +1041,32 @@ export function BotAuditConsole() {
 
                     <div className='grid gap-4 sm:grid-cols-2 lg:grid-cols-3'>
                       <div className='space-y-1.5'>
-                        <Label>单笔管理员操作硬上限（¥）</Label>
+                        <Label>单笔管理员操作硬上限（站内余额 ¥）</Label>
                         <Input
                           type='number'
                           step='0.01'
-                          value={(
-                            settings.max_single_admin_quota / quotaPerUnit
-                          ).toFixed(2)}
+                          min='0.01'
+                          value={amountDrafts.maxSingleAdmin}
                           onChange={(e) =>
-                            setSettings({
-                              ...settings,
-                              max_single_admin_quota: Math.round(
-                                (Number.parseFloat(e.target.value) || 0) *
-                                  quotaPerUnit
-                              ),
-                            })
+                            setAmountDrafts((d) => ({
+                              ...d,
+                              maxSingleAdmin: e.target.value,
+                            }))
                           }
                         />
                       </div>
                       <div className='space-y-1.5'>
-                        <Label>全站每日随机掉落总上限（¥）</Label>
+                        <Label>全站每日随机掉落总上限（站内余额 ¥）</Label>
                         <Input
                           type='number'
                           step='0.01'
-                          value={(
-                            settings.global_daily_drop_quota / quotaPerUnit
-                          ).toFixed(2)}
+                          min='0'
+                          value={amountDrafts.globalDailyDrop}
                           onChange={(e) =>
-                            setSettings({
-                              ...settings,
-                              global_daily_drop_quota: Math.round(
-                                (Number.parseFloat(e.target.value) || 0) *
-                                  quotaPerUnit
-                              ),
-                            })
+                            setAmountDrafts((d) => ({
+                              ...d,
+                              globalDailyDrop: e.target.value,
+                            }))
                           }
                         />
                       </div>
@@ -1028,40 +1085,32 @@ export function BotAuditConsole() {
                         />
                       </div>
                       <div className='space-y-1.5'>
-                        <Label>单次随机掉落最小额（¥）</Label>
+                        <Label>单次随机掉落最小额（站内余额 ¥）</Label>
                         <Input
                           type='number'
                           step='0.01'
-                          value={(
-                            settings.drop_min_quota / quotaPerUnit
-                          ).toFixed(2)}
+                          min='0.01'
+                          value={amountDrafts.dropMin}
                           onChange={(e) =>
-                            setSettings({
-                              ...settings,
-                              drop_min_quota: Math.round(
-                                (Number.parseFloat(e.target.value) || 0) *
-                                  quotaPerUnit
-                              ),
-                            })
+                            setAmountDrafts((d) => ({
+                              ...d,
+                              dropMin: e.target.value,
+                            }))
                           }
                         />
                       </div>
                       <div className='space-y-1.5'>
-                        <Label>单次随机掉落最大额（¥）</Label>
+                        <Label>单次随机掉落最大额（站内余额 ¥）</Label>
                         <Input
                           type='number'
                           step='0.01'
-                          value={(
-                            settings.drop_max_quota / quotaPerUnit
-                          ).toFixed(2)}
+                          min='0.01'
+                          value={amountDrafts.dropMax}
                           onChange={(e) =>
-                            setSettings({
-                              ...settings,
-                              drop_max_quota: Math.round(
-                                (Number.parseFloat(e.target.value) || 0) *
-                                  quotaPerUnit
-                              ),
-                            })
+                            setAmountDrafts((d) => ({
+                              ...d,
+                              dropMax: e.target.value,
+                            }))
                           }
                         />
                       </div>
@@ -1126,63 +1175,64 @@ export function BotAuditConsole() {
                     <div className='space-y-3 rounded-lg border p-3'>
                       <div className='flex items-center justify-between'>
                         <div>
-                          <div className='font-medium'>群签到奖励跟随站点默认签到范围</div>
+                          <div className='font-medium'>
+                            Bot 群聊签到独立设置奖励范围（按站内余额 ¥）
+                          </div>
                           <div className='text-xs text-muted-foreground'>
-                            无论开关与否，群签到始终与网页签到共享每日 1 次冷却
+                            开启后直接按下方站内余额（¥ / $ 1:1）发放群签到奖励；关闭则跟随 NewAPI 站点默认签到配置。无论开关与否，群签到始终与网页签到共享每日 1 次冷却
                           </div>
                         </div>
                         <Switch
-                          checked={settings.group_checkin_follow_site}
-                          onCheckedChange={(v) =>
+                          checked={!settings.group_checkin_follow_site}
+                          onCheckedChange={(independent) =>
                             setSettings({
                               ...settings,
-                              group_checkin_follow_site: v,
+                              group_checkin_follow_site: !independent,
                             })
                           }
                         />
                       </div>
-                      {!settings.group_checkin_follow_site && (
-                        <div className='grid gap-4 sm:grid-cols-2'>
-                          <div className='space-y-1.5'>
-                            <Label>群签到最小奖励（¥）</Label>
-                            <Input
-                              type='number'
-                              step='0.01'
-                              value={(
-                                settings.group_checkin_min_quota / quotaPerUnit
-                              ).toFixed(2)}
-                              onChange={(e) =>
-                                setSettings({
-                                  ...settings,
-                                  group_checkin_min_quota: Math.round(
-                                    (Number.parseFloat(e.target.value) || 0) *
-                                      quotaPerUnit
-                                  ),
-                                })
-                              }
-                            />
-                          </div>
-                          <div className='space-y-1.5'>
-                            <Label>群签到最大奖励（¥）</Label>
-                            <Input
-                              type='number'
-                              step='0.01'
-                              value={(
-                                settings.group_checkin_max_quota / quotaPerUnit
-                              ).toFixed(2)}
-                              onChange={(e) =>
-                                setSettings({
-                                  ...settings,
-                                  group_checkin_max_quota: Math.round(
-                                    (Number.parseFloat(e.target.value) || 0) *
-                                      quotaPerUnit
-                                  ),
-                                })
-                              }
-                            />
-                          </div>
+                      <div className='grid gap-4 sm:grid-cols-2'>
+                        <div className='space-y-1.5'>
+                          <Label>群签到最小奖励（站内余额 ¥）</Label>
+                          <Input
+                            type='number'
+                            step='0.01'
+                            min='0'
+                            disabled={settings.group_checkin_follow_site}
+                            placeholder='例如 0.10'
+                            value={amountDrafts.groupCheckinMin}
+                            onChange={(e) =>
+                              setAmountDrafts((d) => ({
+                                ...d,
+                                groupCheckinMin: e.target.value,
+                              }))
+                            }
+                          />
                         </div>
-                      )}
+                        <div className='space-y-1.5'>
+                          <Label>群签到最大奖励（站内余额 ¥）</Label>
+                          <Input
+                            type='number'
+                            step='0.01'
+                            min='0'
+                            disabled={settings.group_checkin_follow_site}
+                            placeholder='例如 1.00'
+                            value={amountDrafts.groupCheckinMax}
+                            onChange={(e) =>
+                              setAmountDrafts((d) => ({
+                                ...d,
+                                groupCheckinMax: e.target.value,
+                              }))
+                            }
+                          />
+                        </div>
+                      </div>
+                      <div className='text-xs text-muted-foreground'>
+                        {settings.group_checkin_follow_site
+                          ? '当前已关闭独立奖励，群签到将沿用站点系统设置的默认签到范围；打开上方开关即可按站内余额（¥）单独控制。'
+                          : '示例：填 0.50 到 2.00，即群友每日 /签到 随机获得 站内 ¥0.50 ~ ¥2.00（精确到 ¥0.01）。'}
+                      </div>
                     </div>
 
                     <div className='flex justify-end'>

@@ -71,6 +71,26 @@ func BotQuotaToAmount(quota int64) float64 {
 	return f
 }
 
+// secureRandomCentQuotaRange picks a random quota in [minQ, maxQ] aligned to ¥0.01 cents whenever possible.
+func secureRandomCentQuotaRange(minQ, maxQ int64) (int64, error) {
+	if maxQ <= minQ {
+		return minQ, nil
+	}
+	qpu := int64(common.QuotaPerUnit)
+	if qpu <= 0 {
+		qpu = 500000
+	}
+	centStep := qpu / 100
+	if centStep > 1 && minQ%centStep == 0 && maxQ%centStep == 0 {
+		k, err := SecureRandomInt64Range(minQ/centStep, maxQ/centStep)
+		if err != nil {
+			return 0, err
+		}
+		return k * centStep, nil
+	}
+	return SecureRandomInt64Range(minQ, maxQ)
+}
+
 // BotResolveUsers searches users with exact-match priority and desensitized email output.
 func BotResolveUsers(query string, limit int) (*BotResolveResult, error) {
 	q := strings.TrimSpace(query)
@@ -1083,7 +1103,7 @@ func BotGroupCheckin(input BotGroupCheckinInput) (*BotGroupCheckinResult, bool, 
 	if maxQ < minQ {
 		maxQ = minQ
 	}
-	awarded, err := SecureRandomInt64Range(minQ, maxQ)
+	awarded, err := secureRandomCentQuotaRange(minQ, maxQ)
 	if err != nil {
 		return nil, false, err
 	}
@@ -1366,7 +1386,7 @@ func BotRandomDrop(input BotRandomDropInput) (*BotRandomDropResult, bool, error)
 		if effectiveRemaining < upper {
 			upper = effectiveRemaining
 		}
-		awarded, err := SecureRandomInt64Range(cfg.DropMinQuota, upper)
+		awarded, err := secureRandomCentQuotaRange(cfg.DropMinQuota, upper)
 		if err != nil {
 			return err
 		}

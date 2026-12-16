@@ -20,7 +20,7 @@ type BotOpsSettings struct {
 	DropUserDailyMaxCount  int   `json:"drop_user_daily_max_count"`  // Default 1
 	DropUserCooldownSec    int64 `json:"drop_user_cooldown_sec"`     // Default 3600s
 	DropGroupCooldownSec   int64 `json:"drop_group_cooldown_sec"`    // Default 300s
-	GroupCheckinFollowSite bool  `json:"group_checkin_follow_site"`  // Default true
+	GroupCheckinFollowSite bool  `json:"group_checkin_follow_site"`  // Default false (independent Bot ¥ range)
 	GroupCheckinMinQuota   int64 `json:"group_checkin_min_quota"`    // Default ¥0.10 = 50,000 quota
 	GroupCheckinMaxQuota   int64 `json:"group_checkin_max_quota"`    // Default ¥1.00 = 500,000 quota
 	RebindCooldownDays     int   `json:"rebind_cooldown_days"`       // Default 7 days
@@ -37,7 +37,7 @@ func DefaultBotOpsSettings() BotOpsSettings {
 		DropUserDailyMaxCount:  1,
 		DropUserCooldownSec:    3600,
 		DropGroupCooldownSec:   300,
-		GroupCheckinFollowSite: true,
+		GroupCheckinFollowSite: false,
 		GroupCheckinMinQuota:   50_000,  // ¥0.10
 		GroupCheckinMaxQuota:   500_000, // ¥1.00
 		RebindCooldownDays:     7,
