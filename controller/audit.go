@@ -73,6 +73,14 @@ var auditContentTemplates = map[string]string{
 	"subscription.plan_reset":       "Reset active subscriptions for plan ${plan_id}",
 	"subscription.user_plan_reset":  "Reset active plan ${plan_id} subscriptions for user ${target_user_id}",
 	"subscription.user_quota_reset": "Administrator reset the quota of subscription plan ${plan_title} (ID: ${plan_id})",
+
+	"bot_ops.revert":               "Reverted Bot Ops audit record ${op_id} (action ${action}, quota ${quota})",
+	"bot_ops.client_create":        "Registered Bot Ops client ${name} (${bot_id})",
+	"bot_ops.client_update":        "Updated Bot Ops client ${name} (${bot_id})",
+	"bot_ops.client_rotate_secret": "Rotated secret for Bot Ops client ${bot_id}",
+	"bot_ops.client_delete":        "Deleted Bot Ops client (ID: ${id})",
+	"bot_ops.binding_force_unbind": "Force-unbound Bot platform binding (ID: ${binding_id}, protocol ${protocol})",
+	"bot_ops.settings_update":      "Updated Bot Ops global settings (enabled=${enabled})",
 }
 
 func recordPasskeyDomainAudit(c *gin.Context, change *model.PasskeyDomainChange, confirmed bool, err error) {

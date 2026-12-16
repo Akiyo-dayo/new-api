@@ -18,6 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import {
   Activity,
+  Bot,
   Box,
   ClipboardList,
   CreditCard,
@@ -188,6 +189,12 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
             title: t('System Info'),
             url: '/system-info',
             icon: ServerCog,
+            requiredRole: ROLE.SUPER_ADMIN,
+          },
+          {
+            title: '智械审计台',
+            url: '/bot-audit',
+            icon: Bot,
             requiredRole: ROLE.SUPER_ADMIN,
           },
           {

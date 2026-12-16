@@ -24,6 +24,7 @@ import {
 import { useStatus } from '@/hooks/use-status'
 import { useAuthStore } from '@/stores/auth-store'
 
+import { BotBindingCard } from './components/bot-binding-card'
 import { CheckinCalendarCard } from './components/checkin-calendar-card'
 import { LanguagePreferencesCard } from './components/language-preferences-card'
 import { ProfileHeader } from './components/profile-header'
@@ -78,6 +79,7 @@ export function Profile() {
                     turnstileSiteKey={turnstileSiteKey}
                   />
                 )}
+                <BotBindingCard />
                 {canConfigureSidebar && <SidebarModulesCard />}
               </div>
             </div>

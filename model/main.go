@@ -407,6 +407,9 @@ func migrateDB() error {
 			return err
 		}
 	}
+	if err := MigrateBotOps(); err != nil {
+		return err
+	}
 	return nil
 }
 

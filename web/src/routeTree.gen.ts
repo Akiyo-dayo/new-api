@@ -35,6 +35,7 @@ import { Route as RankingsIndexRouteImport } from './routes/rankings/index'
 import { Route as SetupIndexRouteImport } from './routes/setup/index'
 import { Route as authUserResetRouteImport } from './routes/(auth)/user/reset'
 import { Route as AuthenticatedAvailabilityIndexRouteImport } from './routes/_authenticated/availability/index'
+import { Route as AuthenticatedBotAuditIndexRouteImport } from './routes/_authenticated/bot-audit/index'
 import { Route as AuthenticatedChannelsIndexRouteImport } from './routes/_authenticated/channels/index'
 import { Route as AuthenticatedChatChatIdRouteImport } from './routes/_authenticated/chat/$chatId'
 import { Route as AuthenticatedDashboardIndexRouteImport } from './routes/_authenticated/dashboard/index'
@@ -206,6 +207,12 @@ const AuthenticatedAvailabilityIndexRoute =
   AuthenticatedAvailabilityIndexRouteImport.update({
     id: '/availability/',
     path: '/availability/',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedBotAuditIndexRoute =
+  AuthenticatedBotAuditIndexRouteImport.update({
+    id: '/bot-audit/',
+    path: '/bot-audit/',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
 const AuthenticatedChannelsIndexRoute =
@@ -488,6 +495,7 @@ export interface FileRoutesByFullPath {
   '/usage-logs/$section': typeof AuthenticatedUsageLogsSectionRoute
   '/usage-logs/audit': typeof AuthenticatedUsageLogsAuditRoute
   '/availability/': typeof AuthenticatedAvailabilityIndexRoute
+  '/bot-audit/': typeof AuthenticatedBotAuditIndexRoute
   '/channels/': typeof AuthenticatedChannelsIndexRoute
   '/dashboard/': typeof AuthenticatedDashboardIndexRoute
   '/image-studio/': typeof AuthenticatedImageStudioIndexRoute
@@ -555,6 +563,7 @@ export interface FileRoutesByTo {
   '/usage-logs/$section': typeof AuthenticatedUsageLogsSectionRoute
   '/usage-logs/audit': typeof AuthenticatedUsageLogsAuditRoute
   '/availability': typeof AuthenticatedAvailabilityIndexRoute
+  '/bot-audit': typeof AuthenticatedBotAuditIndexRoute
   '/channels': typeof AuthenticatedChannelsIndexRoute
   '/dashboard': typeof AuthenticatedDashboardIndexRoute
   '/image-studio': typeof AuthenticatedImageStudioIndexRoute
@@ -626,6 +635,7 @@ export interface FileRoutesById {
   '/_authenticated/usage-logs/$section': typeof AuthenticatedUsageLogsSectionRoute
   '/_authenticated/usage-logs/audit': typeof AuthenticatedUsageLogsAuditRoute
   '/_authenticated/availability/': typeof AuthenticatedAvailabilityIndexRoute
+  '/_authenticated/bot-audit/': typeof AuthenticatedBotAuditIndexRoute
   '/_authenticated/channels/': typeof AuthenticatedChannelsIndexRoute
   '/_authenticated/dashboard/': typeof AuthenticatedDashboardIndexRoute
   '/_authenticated/image-studio/': typeof AuthenticatedImageStudioIndexRoute
@@ -696,6 +706,7 @@ export interface FileRouteTypes {
     | '/usage-logs/$section'
     | '/usage-logs/audit'
     | '/availability/'
+    | '/bot-audit/'
     | '/channels/'
     | '/dashboard/'
     | '/image-studio/'
@@ -763,6 +774,7 @@ export interface FileRouteTypes {
     | '/usage-logs/$section'
     | '/usage-logs/audit'
     | '/availability'
+    | '/bot-audit'
     | '/channels'
     | '/dashboard'
     | '/image-studio'
@@ -833,6 +845,7 @@ export interface FileRouteTypes {
     | '/_authenticated/usage-logs/$section'
     | '/_authenticated/usage-logs/audit'
     | '/_authenticated/availability/'
+    | '/_authenticated/bot-audit/'
     | '/_authenticated/channels/'
     | '/_authenticated/dashboard/'
     | '/_authenticated/image-studio/'
@@ -1072,6 +1085,13 @@ declare module '@tanstack/react-router' {
       path: '/availability'
       fullPath: '/availability/'
       preLoaderRoute: typeof AuthenticatedAvailabilityIndexRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/bot-audit/': {
+      id: '/_authenticated/bot-audit/'
+      path: '/bot-audit'
+      fullPath: '/bot-audit/'
+      preLoaderRoute: typeof AuthenticatedBotAuditIndexRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/channels/': {
@@ -1470,6 +1490,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedUsageLogsSectionRoute: typeof AuthenticatedUsageLogsSectionRoute
   AuthenticatedUsageLogsAuditRoute: typeof AuthenticatedUsageLogsAuditRoute
   AuthenticatedAvailabilityIndexRoute: typeof AuthenticatedAvailabilityIndexRoute
+  AuthenticatedBotAuditIndexRoute: typeof AuthenticatedBotAuditIndexRoute
   AuthenticatedChannelsIndexRoute: typeof AuthenticatedChannelsIndexRoute
   AuthenticatedDashboardIndexRoute: typeof AuthenticatedDashboardIndexRoute
   AuthenticatedImageStudioIndexRoute: typeof AuthenticatedImageStudioIndexRoute
@@ -1501,6 +1522,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedUsageLogsSectionRoute: AuthenticatedUsageLogsSectionRoute,
   AuthenticatedUsageLogsAuditRoute: AuthenticatedUsageLogsAuditRoute,
   AuthenticatedAvailabilityIndexRoute: AuthenticatedAvailabilityIndexRoute,
+  AuthenticatedBotAuditIndexRoute: AuthenticatedBotAuditIndexRoute,
   AuthenticatedChannelsIndexRoute: AuthenticatedChannelsIndexRoute,
   AuthenticatedDashboardIndexRoute: AuthenticatedDashboardIndexRoute,
   AuthenticatedImageStudioIndexRoute: AuthenticatedImageStudioIndexRoute,
