@@ -352,6 +352,10 @@ func geminiStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http
 		grounding.commit(info)
 		countGeminiBillableFunctionCalls(info, &geminiResponse)
 
+		if info != nil && info.RelayFormat == types.RelayFormatGemini {
+			data = string(normalizeGeminiNativeTTSResponse(info, []byte(data), &geminiResponse))
+		}
+
 		// 统计图片和音频输出
 		inlineOutput.observe(&geminiResponse)
 		responseText.WriteString(geminiResponseUsageText(&geminiResponse))
