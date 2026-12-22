@@ -25,6 +25,17 @@ function array(value: unknown): Record<string, unknown>[] {
   return Array.isArray(value) ? value.map(object) : []
 }
 function string(value: unknown): string { return typeof value === 'string' ? value : '' }
+
+// Some gateways wrap a Responses failure in an HTTP error, others send it as an SSE event.
+function errorDetail(data: Record<string, unknown>, fallback: string) {
+  const value = data.error ?? object(data.response).error
+  const error = isObject(value) ? value : data
+  const message = string(value) || string(error.message) || string(data.message) || string(data.detail)
+  const code = string(error.code) || string(error.type)
+  const param = string(error.param)
+  return [message || fallback, code && code !== 'error' && `code=${code}`, param && `param=${param}`].filter(Boolean).join('\n')
+}
+
 const outputText = (response: Record<string, unknown>): string => array(response.output).filter(x => x.type === 'message').flatMap(x => array(x.content)).filter(x => x.type === 'output_text').map(x => string(x.text)).join('')
 const GEMINI_BLOCK_REASONS = ['SAFETY', 'RECITATION', 'BLOCKLIST', 'PROHIBITED_CONTENT', 'SPII', 'MODEL_ARMOR',
   'IMAGE_SAFETY', 'IMAGE_PROHIBITED_CONTENT', 'IMAGE_RECITATION']
@@ -91,16 +102,16 @@ export async function readCompletion(response: Response, format: Format, onText?
       metadata(d)
       const error = object(d.error)
       // The proxy marks an upstream that answered with a web page instead of an API reply.
-      throw coded(`HTTP ${response.status}：${string(error.message) || string(d.message) || '请求失败'}`, error.code === 'upstream_not_api' ? 'upstream_not_api' : 'http', { httpStatus: response.status })
+      throw coded(`HTTP ${response.status}：${errorDetail(d, '请求失败')}`, error.code === 'upstream_not_api' ? 'upstream_not_api' : 'http', { httpStatus: response.status })
     }
     if (!response.headers.get('content-type')?.includes('text/event-stream')) {
       let d: Record<string, unknown>
       try { d = object(await response.json()) } catch { throw coded('接口未返回 JSON 或 SSE，请检查部署是否包含 API Function', 'not_json') }
       metadata(d)
+      if (d.error || d.type === 'error') throw coded(errorDetail(d, '上游调用失败'), 'http')
       if (format === 'responses') { text = outputText(d); finish = string(d.status); terminal = d.status === 'completed' }
       else if (format === 'anthropic') { text = array(d.content).filter(x => x.type === 'text').map(x => string(x.text)).join(''); finish = string(d.stop_reason); terminal = true }
       else if (format === 'gemini') {
-        if (d.error) throw coded(string(object(d.error).message) || '上游调用失败', 'http')
         const content = geminiContent(d)
         text = content.text; finish = content.finish; terminal = !!finish
       }
@@ -118,7 +129,7 @@ export async function readCompletion(response: Response, format: Format, onText?
         try { d = object(JSON.parse(payload)) } catch { throw coded('流式数据不是有效的 JSON', 'bad_stream_json') }
         const previousUsage = usage
         metadata(d); metadata(d.response)
-        if (d.error || d.type === 'error') throw coded(string(object(d.error).message) || string(d.message) || '上游流式调用失败', 'upstream_stream_error')
+        if (d.error || d.type === 'error') throw coded(errorDetail(d, '上游流式调用失败'), 'upstream_stream_error')
         if (format === 'openai') {
           const choices = array(d.choices), c = choices.find(c => c.index === 0) ?? choices[0] ?? {}, delta = object(c.delta)
           if (delta.reasoning_content || delta.reasoning) meter?.reasoning()
@@ -147,7 +158,7 @@ export async function readCompletion(response: Response, format: Format, onText?
             finish = string(response.status) || type.slice(9); terminal = type === 'response.completed'
             const full = outputText(response); if (full && !capped) { text = full; onText?.(text) }
             report()
-            if (!terminal) throw coded(string(object(response.error).message) || 'Responses 输出未完整结束', 'responses_incomplete')
+            if (!terminal) throw coded(errorDetail(response, 'Responses 输出未完整结束'), 'responses_incomplete')
           }
         }
         report()

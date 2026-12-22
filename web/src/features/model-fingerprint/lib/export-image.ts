@@ -50,7 +50,7 @@ export async function exportResultImage(
     960,
     1440
   )
-  context.fillText('LM Fingerpoint Detector · MIT · 50a364bc', 80, 1020)
+  context.fillText('Ikaleio/dubias · MIT · 1768216c', 80, 1020)
   const blob = await new Promise<Blob | null>((resolve) =>
     canvas.toBlob(resolve, 'image/png')
   )

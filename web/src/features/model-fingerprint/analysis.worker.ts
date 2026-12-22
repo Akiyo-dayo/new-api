@@ -1,3 +1,4 @@
+import { warmReferences } from './lib/reference-cache'
 import { referenceVersion, referenceFile } from './lib/reference-version'
 import { decodeDetector } from './vendor/detector-codec'
 import {
@@ -31,6 +32,16 @@ async function loadReference() {
         )
         if (!supportsSharedDetector(bank, detector)) {
           throw new Error('Reference bank and detector versions do not match')
+        }
+        if (
+          typeof document === 'undefined' &&
+          typeof self !== 'undefined' &&
+          typeof self.location?.origin === 'string' &&
+          self.location.origin !== 'null'
+        ) {
+          void warmReferences(detector).catch(() => {
+            // A cache miss is handled by the normal scoring path.
+          })
         }
         return { bank, detector, version }
       })

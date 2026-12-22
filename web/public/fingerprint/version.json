@@ -1,10 +1,10 @@
 {
   "source": "https://github.com/Ikaleio/dubias",
-  "commit": "6913114843149bbb7fee88e487f3a8dbd933fd17",
-  "built_at": "2026-12-08T16:48:54.050Z",
-  "models": 83,
+  "commit": "1768216c06124702992b2b1748c87a50a7359bbb",
+  "built_at": "2026-12-18T17:45:14.810Z",
+  "models": 84,
   "files": {
-    "bank.json": "328d206c52764c2068819d153ab91a928304de92fe0519740fca4542f393281a",
-    "detector.bin": "0dff1986e7b528e88d5674f4d05c8861cff05c0dabc1a6948966077f6e01a524"
+    "bank.json": "088010abf352b534fbfe208c9fa70e45672cd389f5b41aa8bbd7a1c3a50368bf",
+    "detector.bin": "fcb574e118f6ed1a5d60594284125d9fa9c69ff1dc286b7b94fd7bf162646fd2"
   }
 }

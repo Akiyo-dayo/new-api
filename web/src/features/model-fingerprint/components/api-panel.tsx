@@ -194,6 +194,7 @@ export function ApiPanel(props: Props) {
                         openai: 'Chat Completions',
                         responses: 'Responses',
                         anthropic: 'Messages',
+                        gemini: 'Gemini',
                       }[props.profile.format]
                     }
                   </SelectValue>

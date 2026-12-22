@@ -1,6 +1,6 @@
 import type { ApiConfig } from './types'
 
-export type RequestFormat = 'chat_completions' | 'responses' | 'messages'
+export type RequestFormat = 'chat_completions' | 'responses' | 'messages' | 'gemini'
 export type Completion = 'complete' | 'truncated' | 'unknown'
 
 export interface BatchModel {
@@ -60,132 +60,85 @@ export interface BatchInfo {
   source: BatchSource
   request: BatchRequest
   plan: { suite_sha256: string | null; challenge_ids: string[] }
-  imported_from?: {
-    file: string | null
-    sha256: string | null
-    repository?: string
-    commit?: string
-  }
+  imported_from?: { file: string | null; sha256: string | null; repository?: string; commit?: string }
 }
 
 export interface ReferenceBatch extends BatchInfo {
   samples: ReferenceSample[]
 }
 
+/** Empty settings omit the parameter. A null value means the old record has no information. */
+export function referenceEffort(batch: ReferenceBatch, sample: ReferenceSample): string | null {
+  const effort = sample.reasoning_effort ?? batch.request.reasoning_effort
+  return effort == null ? null : effort.trim() || 'default'
+}
+
+const effortOrder = ['default', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
+
+export function countEfforts(values: (string | null)[]) {
+  const counts = new Map<string | null, number>()
+  for (const value of values) counts.set(value, (counts.get(value) ?? 0) + 1)
+  const order = (value: string | null) => {
+    const index = effortOrder.indexOf(value ?? '')
+    return index < 0 ? effortOrder.length : index
+  }
+  return [...counts].sort(([a], [b]) => order(a) - order(b)).map(([effort, count]) => ({ effort, count }))
+}
+
 export function apiFormat(format: RequestFormat): ApiConfig['format'] {
   if (format === 'chat_completions') return 'openai'
   if (format === 'messages') return 'anthropic'
-  return 'responses'
+  return format
 }
 
 export function requestFormat(format: ApiConfig['format']): RequestFormat {
   if (format === 'openai') return 'chat_completions'
   if (format === 'anthropic') return 'messages'
-  return 'responses'
+  return format
 }
 
 /** Channel identifies the collection path, not a claim of upstream identity. */
 export function validateChannel(channel: string, subscription = false): void {
-  if (
-    !/^[a-z0-9][a-z0-9._/-]*$/.test(channel) ||
-    channel.includes('..') ||
-    channel.endsWith('/')
-  ) {
-    throw new Error(
-      'Channel must be a lowercase identifier such as openrouter/anthropic or codex-subscription.'
-    )
+  if (!/^[a-z0-9][a-z0-9._/-]*$/.test(channel) || channel.includes('..') || channel.endsWith('/')) {
+    throw new Error('Channel must be a lowercase identifier such as openrouter/anthropic or codex-subscription.')
   }
-  if (
-    (subscription || /^(codex|kimi-code)(?:\/|$|-)/.test(channel)) &&
-    !channel.endsWith('-subscription')
-  ) {
-    throw new Error(
-      'Subscription channels must end with -subscription (for example codex-subscription).'
-    )
+  if ((subscription || /^(codex|kimi-code)(?:\/|$|-)/.test(channel)) && !channel.endsWith('-subscription')) {
+    throw new Error('Subscription channels must end with -subscription (for example codex-subscription).')
   }
+}
+
+export function matchesOpenRouterProvider(route: string, reported: string | undefined): boolean {
+  const normalize = (value: string) => value.toLowerCase().replaceAll(/[^a-z0-9]/g, '')
+  const provider = normalize(route.split('/')[0])
+  const name = normalize(reported ?? '')
+  // OpenRouter reports Google as the provider for the pinned Vertex routes.
+  return Boolean(name) && (name === provider || (provider === 'googlevertex' && name === 'google'))
 }
 
 export function* referenceSamples(batches: Iterable<ReferenceBatch>) {
-  for (const batch of batches) {
-    for (const sample of batch.samples) yield { batch, sample }
-  }
+  for (const batch of batches) for (const sample of batch.samples) yield { batch, sample }
 }
 
 export function parseReference(content: string): ReferenceBatch[] {
-  const batches: ReferenceBatch[] = content
-    .split('\n')
-    .filter((line) => line.trim())
-    .map((line) => JSON.parse(line))
+  const batches: ReferenceBatch[] = content.split('\n').filter(line => line.trim()).map(line => JSON.parse(line))
   const ids = new Set<string>()
   const batchIds = new Set<string>()
   for (const batch of batches) {
-    if (
-      !batch ||
-      batch.schema_version !== 1 ||
-      batch.purpose !== 'reference' ||
-      typeof batch.id !== 'string' ||
-      !batch.id ||
-      batchIds.has(batch.id) ||
-      !batch.model?.id ||
-      !batch.model.family ||
-      !batch.model.family_name ||
-      !batch.source?.channel ||
-      !batch.request ||
-      !Array.isArray(batch.request.response_models) ||
-      !Array.isArray(batch.plan?.challenge_ids) ||
-      !Array.isArray(batch.samples) ||
-      !batch.samples.length
-    ) {
-      throw new Error(
-        'Reference data must contain version 1 reference batches; evaluation data is not supported.'
-      )
+    if (!batch || batch.schema_version !== 1 || batch.purpose !== 'reference' || typeof batch.id !== 'string' || !batch.id || batchIds.has(batch.id) || !batch.model?.id || !batch.model.family || !batch.model.family_name || !batch.source?.channel || !batch.request || !Array.isArray(batch.request.response_models) || !Array.isArray(batch.plan?.challenge_ids) || !Array.isArray(batch.samples) || !batch.samples.length) {
+      throw new Error('Reference data must contain version 1 reference batches; evaluation data is not supported.')
     }
-    if ('test_set_id' in batch) {
-      throw new Error('Evaluation batches cannot be used as reference data.')
-    }
+    if ('test_set_id' in batch) throw new Error('Evaluation batches cannot be used as reference data.')
     validateChannel(batch.source.channel)
     batchIds.add(batch.id)
-    if (
-      (batch.source.endpoint !== null &&
-        typeof batch.source.endpoint !== 'string') ||
-      (batch.request.format !== null &&
-        !['chat_completions', 'responses', 'messages'].includes(
-          batch.request.format
-        ))
-    ) {
+    if ((batch.source.endpoint !== null && typeof batch.source.endpoint !== 'string') || (batch.request.format !== null && !['chat_completions', 'responses', 'messages', 'gemini'].includes(batch.request.format))) {
       throw new Error(`Invalid request configuration in batch ${batch.id}.`)
     }
     const planned = new Set(batch.plan.challenge_ids)
     for (const sample of batch.samples) {
-      if (
-        !sample ||
-        typeof sample.id !== 'string' ||
-        !sample.id ||
-        ids.has(sample.id) ||
-        !planned.has(sample.challenge_id) ||
-        !sample.condition ||
-        typeof sample.prompt !== 'string' ||
-        typeof sample.system_prompt !== 'string' ||
-        typeof sample.text !== 'string' ||
-        !Number.isInteger(sample.expected_count) ||
-        sample.expected_count < 1 ||
-        !['complete', 'truncated', 'unknown'].includes(sample.completion) ||
-        (sample.attempt !== null &&
-          (!Number.isInteger(sample.attempt) || sample.attempt < 1)) ||
-        (sample.note !== null && typeof sample.note !== 'string') ||
-        (sample.reasoning_effort !== undefined &&
-          (typeof sample.reasoning_effort !== 'string' ||
-            !sample.reasoning_effort))
-      ) {
-        throw new Error(
-          `Invalid or duplicate reference sample in batch ${batch.id}.`
-        )
+      if (!sample || typeof sample.id !== 'string' || !sample.id || ids.has(sample.id) || !planned.has(sample.challenge_id) || !sample.condition || typeof sample.prompt !== 'string' || typeof sample.system_prompt !== 'string' || typeof sample.text !== 'string' || !Number.isInteger(sample.expected_count) || sample.expected_count < 1 || !['complete', 'truncated', 'unknown'].includes(sample.completion) || (sample.attempt !== null && (!Number.isInteger(sample.attempt) || sample.attempt < 1)) || (sample.note !== null && typeof sample.note !== 'string') || (sample.reasoning_effort !== undefined && (typeof sample.reasoning_effort !== 'string' || !sample.reasoning_effort))) {
+        throw new Error(`Invalid or duplicate reference sample in batch ${batch.id}.`)
       }
-      if ('test_set_id' in sample || 'purpose' in sample) {
-        throw new Error(
-          'Evaluation records cannot be used as reference samples.'
-        )
-      }
+      if ('test_set_id' in sample || 'purpose' in sample) throw new Error('Evaluation records cannot be used as reference samples.')
       if (sample.actual_channel !== null) validateChannel(sample.actual_channel)
       ids.add(sample.id)
     }

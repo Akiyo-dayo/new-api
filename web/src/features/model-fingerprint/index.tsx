@@ -796,7 +796,7 @@ export function ModelFingerprint() {
                 )}
               </p>
               <p className='text-muted-foreground/70 pt-1 text-xs'>
-                LM Fingerpoint Detector · MIT · 50a364bc
+                Ikaleio/dubias · MIT · 1768216c
               </p>
             </footer>
           </div>

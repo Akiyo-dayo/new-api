@@ -107,3 +107,9 @@ func TestFingerprintRejectsMismatchedModelBinding(t *testing.T) {
 	_, _, err := validateFingerprintBundle(map[string][]byte{"bank.json": []byte(`{"built_at":"date","models":[{"id":"a"}]}`), "detector.bin": []byte("bad")})
 	require.Error(t, err)
 }
+
+func TestFingerprintIgnoresStaleDiskCacheOlderThanBuiltin(t *testing.T) {
+	require.True(t, isOlderBuiltAt("2026-12-11T19:13:40.366Z", "2026-12-18T17:45:14.810Z"))
+	require.False(t, isOlderBuiltAt("2026-12-18T17:45:14.810Z", "2026-12-18T17:45:14.810Z"))
+	require.False(t, isOlderBuiltAt("2026-12-22T00:00:00Z", "2026-12-18T17:45:14.810Z"))
+}

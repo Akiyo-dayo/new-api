@@ -22,11 +22,11 @@ import (
 	"github.com/QuantumNous/new-api/common"
 )
 
-const FingerprintBuiltin = "6913114843149bbb7fee88e487f3a8dbd933fd17"
+const FingerprintBuiltin = "1768216c06124702992b2b1748c87a50a7359bbb"
 
 var fingerprintCommitPattern = regexp.MustCompile(`^[a-f0-9]{40}$`)
 var fingerprintFiles = map[string]string{"bank.json": "data/unified_bank.json", "detector.bin": "data/shared_detector.bin", "tokenizer_bank.json": "data/tokenizer_bank.json", "unified_reference.jsonl": "data/unified_reference.jsonl"}
-var fingerprintAlgorithms = []string{"shared/fingerprint-core.js", "shared/shared-detector.ts", "shared/positional.ts", "shared/detector-codec.ts", "shared/challenge-browser.js", "shared/tokenizer-posterior.ts", "shared/tokenizer-bank.ts", "shared/tokenizer-probe.ts", "shared/tokenizer-usage.ts", "shared/detection.ts", "shared/completion.ts", "shared/completion-request.ts", "shared/throughput.ts"}
+var fingerprintAlgorithms = []string{"shared/fingerprint-core.js", "shared/shared-detector.ts", "shared/rerank.ts", "shared/rerank-wasm.ts", "shared/positional.ts", "shared/detector-codec.ts", "shared/challenge-browser.js", "shared/tokenizer-posterior.ts", "shared/tokenizer-bank.ts", "shared/tokenizer-probe.ts", "shared/tokenizer-usage.ts", "shared/detection.ts", "shared/completion.ts", "shared/completion-request.ts", "shared/throughput.ts"}
 
 type FingerprintReferenceStatus struct {
 	Commit    string            `json:"commit"`
@@ -93,7 +93,7 @@ func StartFingerprintReferences(ctx context.Context, builtin fs.FS) {
 				}
 				files[name] = data
 			}
-			if _, _, err := validateFingerprintBundle(files); valid && err == nil {
+			if builtAt, _, err := validateFingerprintBundle(files); valid && err == nil && !isOlderBuiltAt(builtAt, manager.status.BuiltAt) {
 				saved.Enabled = manager.status.Enabled
 				manager.status = saved
 			}
@@ -307,6 +307,7 @@ func validateFingerprintBundle(files map[string][]byte) (string, int, error) {
 		Schema        string   `json:"schema"`
 		BuiltAt       string   `json:"bank_built_at"`
 		Models        []string `json:"model_ids"`
+		RerankVersion int      `json:"rerank_version"`
 		ReferenceHash string   `json:"source_reference_sha256"`
 		BaseHash      string   `json:"base_sha256"`
 		Calibration   struct {
@@ -319,6 +320,9 @@ func validateFingerprintBundle(files map[string][]byte) (string, int, error) {
 	}
 	if common.Unmarshal(binaryData[4:4+length], &detector) != nil || detector.Schema != "shared-detector-v2" || detector.BuiltAt != bank.BuiltAt {
 		return "", 0, errors.New("incompatible detector")
+	}
+	if detector.RerankVersion < 0 || detector.RerankVersion > 2 {
+		return "", 0, errors.New("unsupported detector rerank version")
 	}
 	if binding := detector.Calibration.Binding; binding.BaseHash != "" && (binding.BaseHash != detector.BaseHash || binding.ReferenceHash != detector.ReferenceHash || !slices.Equal(binding.Models, detector.Models)) {
 		return "", 0, errors.New("calibration binding mismatch")
@@ -363,6 +367,18 @@ func validateFingerprintBundle(files map[string][]byte) (string, int, error) {
 		}
 	}
 	return bank.BuiltAt, len(bank.Models), nil
+}
+
+func isOlderBuiltAt(candidate, baseline string) bool {
+	if candidate == "" || baseline == "" {
+		return false
+	}
+	candTime, candErr := time.Parse(time.RFC3339Nano, candidate)
+	baseTime, baseErr := time.Parse(time.RFC3339Nano, baseline)
+	if candErr != nil || baseErr != nil {
+		return false
+	}
+	return candTime.Before(baseTime)
 }
 
 func validateFingerprintOffsets(value any, count int) error {

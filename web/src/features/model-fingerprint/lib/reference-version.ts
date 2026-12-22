@@ -1,4 +1,4 @@
-export const builtinCommit = '2c61f8f836de93d3ce60a9f76f8b8ff9e15011ac'
+export const builtinCommit = '1768216c06124702992b2b1748c87a50a7359bbb'
 export interface ReferenceVersion {
   commit: string
   built_at: string
