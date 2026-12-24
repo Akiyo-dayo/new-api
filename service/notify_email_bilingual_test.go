@@ -1,6 +1,7 @@
 package service
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
@@ -83,4 +84,43 @@ func TestBuildEmailBindingCodeHTMLFromI18n(t *testing.T) {
 	require.Contains(t, oldOut, "<strong>654321</strong>")
 	require.Contains(t, oldOut, "您的账户正在申请更换邮箱地址，请确认替换当前邮箱。")
 	require.Contains(t, oldOut, "Confirm replacing your current address.")
+}
+
+func TestBuildRegistrationVerificationEmail(t *testing.T) {
+	orig := common.SystemName
+	common.SystemName = "星炬学院"
+	t.Cleanup(func() { common.SystemName = orig })
+
+	subject, body := BuildRegistrationVerificationEmail("zh-CN", "849261", 10)
+	require.Equal(t, "星炬学院 — 注册邮箱验证 / Email Verification", subject)
+	require.Contains(t, body, `data-st-spotlight="1"`)
+	require.Contains(t, body, "849261")
+	require.Contains(t, body, "欢迎注册")
+	require.Contains(t, body, "Startorch Academy")
+
+	rendered := common.RenderBrandedEmailHTML(subject, body)
+	require.Contains(t, rendered, "邮箱验证 / VERIFICATION")
+	require.Equal(t, 1, strings.Count(rendered, "849261"))
+	require.Equal(t, 1, strings.Count(rendered, "VERIFICATION CODE"))
+
+	twSubject, twBody := BuildRegistrationVerificationEmail("zh-TW", "135790", 5)
+	require.Contains(t, twSubject, "註冊電子郵件驗證")
+	require.Contains(t, twBody, "歡迎註冊")
+	require.Contains(t, twBody, "5 分鐘")
+}
+
+func TestBuildPasswordResetEmail(t *testing.T) {
+	orig := common.SystemName
+	common.SystemName = "星炬学院"
+	t.Cleanup(func() { common.SystemName = orig })
+
+	link := "https://newapi.akiyo.fun/user/reset?email=test%40example.com&token=abcdef1234"
+	subject, body := BuildPasswordResetEmail("zh-CN", link, 10)
+	require.Equal(t, "星炬学院 — 密码重置 / Password Reset", subject)
+	require.Contains(t, body, link)
+	require.Contains(t, body, "English Notice")
+
+	rendered := common.RenderBrandedEmailHTML(subject, body)
+	require.Contains(t, rendered, "安全重置 / PASSWORD RESET")
+	require.Contains(t, rendered, "重置密码 / Reset Password")
 }

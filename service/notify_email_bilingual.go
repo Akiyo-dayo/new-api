@@ -252,3 +252,138 @@ func buildEmailBindingCodeHTMLFromI18n(lang, code string, isCurrentAddress bool,
 		enValidity,
 	)
 }
+
+
+func brandNamesForEmail() (zhName, enName string) {
+	zhName = strings.TrimSpace(common.SystemName)
+	if zhName == "" {
+		zhName = "星炬学院"
+	}
+	if zhName == "星炬学院" {
+		return zhName, "Startorch Academy"
+	}
+	return zhName, zhName
+}
+
+var emailLinkAttrSanitizer = strings.NewReplacer(
+	"\r", "",
+	"\n", "",
+	"<", "&lt;",
+	">", "&gt;",
+	`"`, "&quot;",
+	"'", "&#39;",
+)
+
+// BuildRegistrationVerificationEmail constructs the bilingual Startorch card
+// subject and inner body HTML for sign-up email verification codes.
+func BuildRegistrationVerificationEmail(lang, code string, validMinutes int) (string, string) {
+	zhSys, enSys := brandNamesForEmail()
+	escZhSys := html.EscapeString(zhSys)
+	escEnSys := html.EscapeString(enSys)
+	escCode := html.EscapeString(strings.TrimSpace(code))
+	if validMinutes <= 0 {
+		validMinutes = 10
+	}
+
+	zhLang := resolveBilingualChineseLang(lang)
+	subject := fmt.Sprintf("%s — 注册邮箱验证 / Email Verification", zhSys)
+	zhHeader := "中文通知"
+	zhIntro := fmt.Sprintf(`您好，欢迎注册 <strong style="color:#151c2c;">%s</strong>！请在注册页面输入下方 6 位验证码以完成邮箱验证：`, escZhSys)
+	spotLabel := "注册验证码 / VERIFICATION CODE"
+	spotHintZh := fmt.Sprintf("有效期 %d 分钟 · 仅限本次注册使用，请勿向他人泄露", validMinutes)
+	zhIgnore := "如非您本人发起注册，请直接忽略本邮件，您的邮箱不会被关联至任何账号。"
+
+	if zhLang == i18n.LangZhTW {
+		subject = fmt.Sprintf("%s — 註冊電子郵件驗證 / Email Verification", zhSys)
+		zhHeader = "繁體中文通知"
+		zhIntro = fmt.Sprintf(`您好，歡迎註冊 <strong style="color:#151c2c;">%s</strong>！請在註冊頁面輸入下方 6 位驗證碼以完成電子郵件驗證：`, escZhSys)
+		spotLabel = "註冊驗證碼 / VERIFICATION CODE"
+		spotHintZh = fmt.Sprintf("有效時間 %d 分鐘 · 僅限本次註冊使用，請勿向他人洩露", validMinutes)
+		zhIgnore = "如非您本人發起註冊，請直接忽略本郵件，您的電子郵件不會被關聯至任何帳戶。"
+	}
+
+	content := fmt.Sprintf(`<div style="margin-bottom:14px;">
+  <div style="font-size:11px;font-weight:700;letter-spacing:0.08em;color:#8c6d42;text-transform:uppercase;margin-bottom:6px;">%s</div>
+  <p style="margin:0;color:#272d3b;line-height:1.75;">%s</p>
+</div>
+<table role="presentation" width="100%%" cellpadding="0" cellspacing="0" border="0" data-st-spotlight="1" style="margin:18px 0;background-color:#f4f0e7;border:1px dashed #cbb896;border-radius:12px;">
+  <tr>
+    <td align="center" style="padding:20px 16px;">
+      <div style="font-size:11px;font-weight:700;letter-spacing:0.12em;color:#7a6342;text-transform:uppercase;">%s</div>
+      <div style="margin-top:10px;font-family:ui-monospace,'SFMono-Regular',Consolas,'Liberation Mono',Menlo,monospace;font-size:34px;line-height:1.2;font-weight:700;letter-spacing:0.28em;color:#151c2c;padding-left:0.28em;">%s</div>
+      <div style="margin-top:10px;font-size:12px;color:#7a6342;line-height:1.6;">%s<br><span style="color:#8f7a5a;">Valid for %d minutes · Do not share this code</span></div>
+    </td>
+  </tr>
+</table>
+<p style="margin:0 0 14px;color:#5a6170;font-size:13px;line-height:1.7;">%s</p>
+<div style="margin-top:14px;padding-top:14px;border-top:1px dashed #dfd6c7;">
+  <div style="font-size:11px;font-weight:700;letter-spacing:0.08em;color:#8c6d42;text-transform:uppercase;margin-bottom:6px;">English Notice</div>
+  <p style="margin:0;color:#4a5160;font-size:13.5px;line-height:1.7;">Welcome to <strong style="color:#151c2c;">%s</strong>! Enter the 6-digit verification code above on the registration page to verify your email address. This code expires in %d minutes. If you did not request this sign-up, you can safely ignore this email.</p>
+</div>`,
+		zhHeader,
+		zhIntro,
+		spotLabel,
+		escCode,
+		spotHintZh,
+		validMinutes,
+		zhIgnore,
+		escEnSys,
+		validMinutes,
+	)
+	return subject, content
+}
+
+// BuildPasswordResetEmail constructs the bilingual Startorch card subject and
+// inner body HTML for password reset links.
+func BuildPasswordResetEmail(lang, link string, validMinutes int) (string, string) {
+	zhSys, enSys := brandNamesForEmail()
+	escZhSys := html.EscapeString(zhSys)
+	escEnSys := html.EscapeString(enSys)
+	safeLink := emailLinkAttrSanitizer.Replace(strings.TrimSpace(link))
+	if validMinutes <= 0 {
+		validMinutes = 10
+	}
+
+	zhLang := resolveBilingualChineseLang(lang)
+	subject := fmt.Sprintf("%s — 密码重置 / Password Reset", zhSys)
+	zhHeader := "中文通知"
+	zhIntro := fmt.Sprintf(`您好，我们收到了您重置 <strong style="color:#151c2c;">%s</strong> 账户密码的请求。请点击下方「重置密码」按钮继续操作：`, escZhSys)
+	fallbackTitle := "备用重置链接 / FALLBACK RESET LINK"
+	zhValidity := fmt.Sprintf(`重置链接 <strong style="color:#151c2c;">%d 分钟</strong>内有效且仅可使用一次。如非您本人操作，请忽略此邮件，您的当前密码不会被修改。`, validMinutes)
+
+	if zhLang == i18n.LangZhTW {
+		subject = fmt.Sprintf("%s — 密碼重設 / Password Reset", zhSys)
+		zhHeader = "繁體中文通知"
+		zhIntro = fmt.Sprintf(`您好，我們收到了您重設 <strong style="color:#151c2c;">%s</strong> 帳戶密碼的請求。請點擊下方「重置密碼」按鈕繼續操作：`, escZhSys)
+		fallbackTitle = "備用重設連結 / FALLBACK RESET LINK"
+		zhValidity = fmt.Sprintf(`重設連結 <strong style="color:#151c2c;">%d 分鐘</strong>內有效且僅可使用一次。如非您本人操作，請忽略此郵件，您目前的密碼不會被修改。`, validMinutes)
+	}
+
+	content := fmt.Sprintf(`<div style="margin-bottom:14px;">
+  <div style="font-size:11px;font-weight:700;letter-spacing:0.08em;color:#8c6d42;text-transform:uppercase;margin-bottom:6px;">%s</div>
+  <p style="margin:0;color:#272d3b;line-height:1.75;">%s</p>
+</div>
+<table role="presentation" width="100%%" cellpadding="0" cellspacing="0" border="0" style="margin:16px 0;background-color:#f4f0e7;border:1px solid #dfd3bd;border-radius:10px;">
+  <tr>
+    <td style="padding:12px 14px;">
+      <div style="font-size:11px;font-weight:700;letter-spacing:0.08em;color:#7a6342;text-transform:uppercase;margin-bottom:6px;">%s</div>
+      <div style="font-family:ui-monospace,'SFMono-Regular',Consolas,monospace;font-size:12px;line-height:1.6;word-break:break-all;"><a href="%s" style="color:#1d4e89;text-decoration:underline;">%s</a></div>
+    </td>
+  </tr>
+</table>
+<p style="margin:0 0 14px;color:#5a6170;font-size:13px;line-height:1.7;">%s</p>
+<div style="margin-top:14px;padding-top:14px;border-top:1px dashed #dfd6c7;">
+  <div style="font-size:11px;font-weight:700;letter-spacing:0.08em;color:#8c6d42;text-transform:uppercase;margin-bottom:6px;">English Notice</div>
+  <p style="margin:0;color:#4a5160;font-size:13.5px;line-height:1.7;">We received a request to reset the password for your <strong style="color:#151c2c;">%s</strong> account. Click the button below (or copy the link above) within %d minutes to proceed. If you did not request this, please ignore this email.</p>
+</div>`,
+		zhHeader,
+		zhIntro,
+		fallbackTitle,
+		safeLink,
+		safeLink,
+		zhValidity,
+		escEnSys,
+		validMinutes,
+	)
+	return subject, content
+}

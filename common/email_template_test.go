@@ -72,3 +72,12 @@ func TestRenderBrandedEmailHTML_QuotaWalletCTA(t *testing.T) {
 	require.Contains(t, out, "立即前往充值 / Top Up Now")
 	require.Contains(t, out, "https://newapi.akiyo.fun/wallet")
 }
+
+func TestRenderBrandedEmailHTML_InlineSpotlightDoesNotDuplicateAndMatchesZhTW(t *testing.T) {
+	raw := `<table data-st-spotlight="1"><tr><td><div>849261</div></td></tr></table>`
+	out := RenderBrandedEmailHTML("星炬學院 — 註冊電子郵件驗證 / Email Verification", raw)
+
+	require.Contains(t, out, "邮箱验证 / VERIFICATION")
+	require.Equal(t, 1, strings.Count(out, "849261"))
+	require.Equal(t, 1, strings.Count(out, `data-st-spotlight="1"`))
+}

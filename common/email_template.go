@@ -66,29 +66,40 @@ func classifyEmailVisual(subject, rawContent string) emailVisualMeta {
 		strings.Contains(combined, "reset password") ||
 		strings.Contains(combined, "/user/reset") ||
 		strings.Contains(combined, "重置密码") ||
-		strings.Contains(combined, "密码重置"):
+		strings.Contains(combined, "密码重置") ||
+		strings.Contains(combined, "重設密碼") ||
+		strings.Contains(combined, "密碼重設"):
 		return emailVisualMeta{badge: "安全重置 / PASSWORD RESET", accent: "#c87a28", isLink: true}
 	case strings.Contains(combined, "verification") ||
 		strings.Contains(combined, "verify") ||
 		strings.Contains(combined, "confirm your email") ||
 		strings.Contains(combined, "email address") ||
 		strings.Contains(combined, "验证码") ||
+		strings.Contains(combined, "驗證碼") ||
 		strings.Contains(combined, "邮箱验证") ||
-		strings.Contains(combined, "绑定邮箱"):
+		strings.Contains(combined, "電子郵件驗證") ||
+		strings.Contains(combined, "郵箱驗證") ||
+		strings.Contains(combined, "绑定邮箱") ||
+		strings.Contains(combined, "綁定郵箱"):
 		return emailVisualMeta{badge: "邮箱验证 / VERIFICATION", accent: "#d4943a", isCode: true}
 	case strings.Contains(combined, "quota") ||
 		strings.Contains(combined, "balance") ||
 		strings.Contains(combined, "credit") ||
 		strings.Contains(combined, "额度") ||
+		strings.Contains(combined, "額度") ||
 		strings.Contains(combined, "余额") ||
-		strings.Contains(combined, "充值"):
+		strings.Contains(combined, "餘額") ||
+		strings.Contains(combined, "充值") ||
+		strings.Contains(combined, "儲值"):
 		return emailVisualMeta{badge: "额度提醒 / QUOTA NOTICE", accent: "#d97706", isQuota: true}
 	case strings.Contains(combined, "security") ||
 		strings.Contains(combined, "安全") ||
 		strings.Contains(combined, "告警") ||
 		strings.Contains(combined, "alert") ||
 		strings.Contains(combined, "异常") ||
+		strings.Contains(combined, "異常") ||
 		strings.Contains(combined, "禁用") ||
+		strings.Contains(combined, "停用") ||
 		strings.Contains(combined, "disabled") ||
 		strings.Contains(combined, "unavailable"):
 		return emailVisualMeta{badge: "安全与状态告警 / SECURITY ALERT", accent: "#dc2626"}
@@ -205,7 +216,7 @@ func RenderBrandedEmailHTML(subject, rawContent string) string {
 	meta := classifyEmailVisual(cleanSubject, trimmed)
 
 	var spotlightBlock string
-	if meta.isCode {
+	if meta.isCode && !strings.Contains(trimmed, `data-st-spotlight="1"`) {
 		if code := extractVerificationCode(trimmed); code != "" {
 			spotlightBlock = fmt.Sprintf(`
       <div style="margin:18px 0 4px;padding:18px 16px;background:#f4f0e7;border:1px dashed #cbb896;border-radius:12px;text-align:center;">
@@ -274,25 +285,35 @@ func RenderBrandedEmailHTML(subject, rawContent string) string {
     .st-body code { padding: 1px 6px; border-radius: 5px; background: #efeae0; font-family: ui-monospace, Consolas, monospace; font-size: 13px; color: #151c2c; }
   </style>
 </head>
-<body style="margin:0;padding:24px;background:#f4f1ec;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'PingFang SC','Microsoft YaHei',sans-serif;color:#1d2230;">
-  <div style="max-width:600px;margin:0 auto;background:#ffffff;border:1px solid #e3ddd3;border-radius:16px;overflow:hidden;box-shadow:0 10px 28px rgba(21,28,44,0.08);">
-    <div style="padding:24px 28px;background:#151c2c;background-image:linear-gradient(135deg,#151c2c 0%%,#1f2a42 100%%);color:#f7f3eb;border-bottom:2px solid #d4943a;">
-      <div style="font-size:12px;letter-spacing:0.06em;color:#e6cfa8;">%s</div>
-      <div style="margin-top:11px;display:inline-block;padding:4px 11px;border-radius:999px;background:%s;color:#ffffff;font-size:11.5px;font-weight:600;letter-spacing:0.04em;">%s</div>
-      <h1 style="margin:12px 0 0;font-size:19px;line-height:1.4;font-weight:600;color:#ffffff;">%s</h1>
-    </div>
-
-    <div style="padding:24px 28px;">
-      <div class="st-body" style="padding:18px 20px;background:#faf8f4;border:1px solid #eae3d8;border-radius:12px;font-size:14px;line-height:1.75;color:#272d3b;word-break:break-word;">
-        %s
-      </div>%s%s
-    </div>
-
-    <div style="padding:14px 28px;background:#f8f5ef;border-top:1px solid #e9e2d7;font-size:11.5px;color:#736c63;text-align:center;line-height:1.65;">
-      此邮件由 <strong>%s</strong>%s 自动发送，请勿直接回复。<br>
-      Automated notification from <strong>%s</strong>%s. Please do not reply directly.%s
-    </div>
-  </div>
+<body style="margin:0;padding:0;background-color:#f4f1ec;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif;color:#1d2230;-webkit-font-smoothing:antialiased;">
+  <table role="presentation" width="100%%" cellpadding="0" cellspacing="0" border="0" style="width:100%%;background-color:#f4f1ec;padding:28px 14px;">
+    <tr>
+      <td align="center" style="padding:0;">
+        <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;width:100%%;background-color:#ffffff;border:1px solid #e3ddd3;border-radius:16px;overflow:hidden;box-shadow:0 10px 28px rgba(21,28,44,0.08);">
+          <tr>
+            <td style="padding:26px 28px 24px;background-color:#151c2c;background-image:linear-gradient(135deg,#151c2c 0%%,#1f2a42 100%%);color:#f7f3eb;border-bottom:2px solid #d4943a;text-align:left;">
+              <div style="font-size:12px;letter-spacing:0.06em;color:#e6cfa8;">%s</div>
+              <div style="margin-top:12px;display:inline-block;padding:4px 12px;border-radius:999px;background-color:%s;color:#ffffff;font-size:11.5px;font-weight:600;letter-spacing:0.04em;">%s</div>
+              <h1 style="margin:12px 0 0;font-size:20px;line-height:1.4;font-weight:700;color:#ffffff;">%s</h1>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:24px 28px;text-align:left;">
+              <div class="st-body" style="padding:20px 22px;background-color:#faf8f4;border:1px solid #eae3d8;border-radius:12px;font-size:14px;line-height:1.75;color:#272d3b;word-break:break-word;">
+                %s
+              </div>%s%s
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:16px 28px;background-color:#f8f5ef;border-top:1px solid #e9e2d7;font-size:11.5px;color:#736c63;text-align:center;line-height:1.7;">
+              此邮件由 <strong style="color:#4a443d;">%s</strong>%s 自动发送，请勿直接回复。<br>
+              Automated notification from <strong style="color:#4a443d;">%s</strong>%s. Please do not reply directly.%s
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
 </body>
 </html>`,
 		html.EscapeString(eyebrow),
