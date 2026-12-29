@@ -214,11 +214,12 @@ func getModelListGroups(c *gin.Context) (modelListGroups, error) {
 		}
 	}
 
+	userSetting := service.GetContextUserSetting(c)
 	if tokenGroup == "auto" {
 		return modelListGroups{
 			userGroup:   userGroup,
 			tokenGroup:  tokenGroup,
-			ownerGroups: service.GetRequestAutoGroups(c, userGroup),
+			ownerGroups: service.GetRequestAutoGroupsWithSetting(c, userGroup, userSetting),
 		}, nil
 	}
 
@@ -231,7 +232,7 @@ func getModelListGroups(c *gin.Context) (modelListGroups, error) {
 		if ratioRangeErr != nil {
 			return modelListGroups{}, ratioRangeErr
 		}
-		inRange := service.GetUserGroupsInRatioRange(userGroup, ratioRange)
+		inRange := service.GetUserGroupsInRatioRangeWithSetting(userGroup, ratioRange, userSetting)
 		ownerGroups := make([]string, 0, len(inRange))
 		for _, candidate := range inRange {
 			ownerGroups = append(ownerGroups, candidate.Group)
@@ -255,13 +256,17 @@ func getModelListGroups(c *gin.Context) (modelListGroups, error) {
 }
 
 func ListModels(c *gin.Context, modelType int) {
+	userSettings := service.GetContextUserSetting(c)
 	acceptUnsetRatioModel := operation_setting.SelfUseModeEnabled
 	if !acceptUnsetRatioModel {
-		userId := c.GetInt("id")
-		if userId > 0 {
-			userSettings, _ := model.GetUserSetting(userId, false)
-			if userSettings.AcceptUnsetRatioModel {
-				acceptUnsetRatioModel = true
+		if userSettings.AcceptUnsetRatioModel {
+			acceptUnsetRatioModel = true
+		} else if userId := c.GetInt("id"); userId > 0 {
+			if dbSettings, err := model.GetUserSetting(userId, false); err == nil {
+				userSettings = dbSettings
+				if userSettings.AcceptUnsetRatioModel {
+					acceptUnsetRatioModel = true
+				}
 			}
 		}
 	}
@@ -295,7 +300,7 @@ func ListModels(c *gin.Context, modelType int) {
 				continue
 			}
 		}
-		if !acceptUnsetRatioModel && !helper.HasModelBillingConfig(modelName) {
+		if !acceptUnsetRatioModel && !helper.HasModelBillingConfigWithSetting(modelName, userSettings) {
 			continue
 		}
 		userModelNames = append(userModelNames, modelName)

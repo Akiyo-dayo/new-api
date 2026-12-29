@@ -150,6 +150,11 @@ func mergeToolSurchargeItems(items []ToolSurchargeItem) []ToolSurchargeItem {
 }
 
 func calculateTextToolCallSurcharge(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, summary *textQuotaSummary) decimal.Decimal {
+	if relayInfo != nil {
+		if ov, ok := relayInfo.UserSetting.BillingOverride.ResolveModelOverride(relayInfo.GetBillingModelName(), relayInfo.GetOriginModelName()); ok && ov.Mode == dto.UserModelOverrideFixedPrice {
+			return decimal.Zero
+		}
+	}
 	dGroupRatio := decimal.NewFromFloat(summary.GroupRatio)
 	dQuotaPerUnit := decimal.NewFromFloat(common.QuotaPerUnit)
 

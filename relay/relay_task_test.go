@@ -887,3 +887,224 @@ export function extractUsage() { return {seconds:2}; }
 		})
 	}
 }
+
+func TestRelayTaskSubmitHonorsUserBillingOverrides(t *testing.T) {
+	service.InitHttpClient()
+	const usagePluginSource = `
+export const meta = {apiVersion:1,key:"task-override",name:"Task Override",version:"1.0.0",author:{name:"Test"},models:["declared-model","unconfigured-task-model"],fetchMode:"per_task",usageSchema:{seconds:{type:"number",unit:"second"}}};
+export function buildSubmitRequest(ctx) { return {url: ctx.baseUrl+"/submit", method:"POST", body:{model: ctx.model}, action:"text_to_video"}; }
+export function parseSubmitResponse(ctx, response) { return {taskId: response.body.id, taskData: {duration: 10}}; }
+export function buildQueryRequest(ctx) { return {url: ctx.baseUrl+"/query"}; }
+export function parseTaskResult() { return {status:"SUCCESS"}; }
+export function extractUsage() { return {seconds:4}; }
+`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"job-override-1"}`))
+	}))
+	defer server.Close()
+
+	saveBillingConfig(t)
+	savedPrices := ratio_setting.ModelPrice2JSONString()
+	savedGroupRatio := ratio_setting.GroupRatio2JSONString()
+	t.Cleanup(func() {
+		require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(savedPrices))
+		require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(savedGroupRatio))
+	})
+
+	// Global task usage expression would charge 4 * 0.5 = $2.00 (1,000,000 quota before group)
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1.0,"Akiyo自营AIStudio-按量":0.5}`))
+	require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(`{"declared-model":0.4}`))
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+		billing_setting.PluginBillingExprOption: `{"task-override::declared-model":"tier(\"usage\", u(\"seconds\") * 0.5)"}`,
+		"billing_setting.billing_mode":          `{}`,
+		"billing_setting.billing_expr":          `{}`,
+	}))
+
+	// 1) Tiered task model + user fixed_price (0.025) + personal group_ratios (0.27):
+	//    must charge exact net 0.025 * 500,000 = 12,500 (never 1,000,000 undiscounted global usage price!)
+	t.Run("fixed_price bypasses tiered task expression and charges exact net fixed price", func(t *testing.T) {
+		c, info := newTaskSubmitContext(t, "declared-model", "")
+		common.SetContextKey(c, constant.ContextKeyChannelBaseUrl, server.URL)
+		c.Set("group", "Akiyo自营AIStudio-按量")
+		c.Set("task_plugin_key", "task-override")
+		pinMappingOrderPlugin(t, c, usagePluginSource)
+		info.OriginModelName = "declared-model"
+		info.UserGroup = "default"
+		info.UsingGroup = "Akiyo自营AIStudio-按量"
+		info.Billing = &imageReservation{limit: 1 << 30}
+		info.UserSetting = kitdto.UserSetting{
+			BillingOverride: &kitdto.UserBillingOverride{
+				GroupRatios: map[string]float64{"Akiyo自营AIStudio-按量": 0.27},
+				ModelOverrides: map[string]kitdto.UserModelBillingOverride{
+					"declared-model": {Mode: kitdto.UserModelOverrideFixedPrice, Value: 0.025},
+				},
+			},
+		}
+
+		result, taskErr := RelayTaskSubmit(c, info)
+		require.Nil(t, taskErr, "submission error: %+v", taskErr)
+		require.NotNil(t, result)
+		assert.Nil(t, info.TieredBillingSnapshot)
+		assert.True(t, info.PriceData.UsePrice)
+		assert.Equal(t, 1.0, info.PriceData.GroupRatioInfo.GroupRatio)
+		assert.Equal(t, 12500, result.Quota)
+		assert.Equal(t, 12500, info.PriceData.Quota)
+	})
+
+	// 2) Non-tiered task plugin with BOTH EstimateBilling (5x) and AdjustBillingOnSubmit (10x) OtherRatios:
+	//    fixed_price must skip EstimateBilling/ApplyOtherRatiosToFloat/AdjustBillingOnSubmit and charge exact net amount!
+	t.Run("fixed_price on non-tiered task skips adaptor OtherRatios scaling", func(t *testing.T) {
+		const ratioPluginSource = `
+export const meta = {apiVersion:1,key:"ratio-task",name:"Ratio Task",version:"1.0.0",author:{name:"Test"},models:["non-tiered-video"],fetchMode:"per_task",usageSchema:{seconds:{type:"number",unit:"second",description:"Video generation unit price"}}};
+export function buildSubmitRequest(ctx) { return {url: ctx.baseUrl+"/submit", method:"POST", body:{model: ctx.model}, action:"text_to_video"}; }
+export function parseSubmitResponse(ctx, response) { return {taskId: response.body.id, taskData: {actualSeconds: 10}}; }
+export function buildQueryRequest(ctx) { return {url: ctx.baseUrl+"/query"}; }
+export function parseTaskResult() { return {status:"SUCCESS"}; }
+export function extractUsage() { return {seconds:5}; }
+export function extractUsageOnSubmit() { return {seconds:10}; }
+`
+		require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(`{"non-tiered-video":0.5}`))
+
+		// Baseline without override: $0.5 * 500,000 * 0.5 (group) * 10 (AdjustBillingOnSubmit) = 1,250,000
+		baseCtx, baseInfo := newTaskSubmitContext(t, "non-tiered-video", "")
+		common.SetContextKey(baseCtx, constant.ContextKeyChannelBaseUrl, server.URL)
+		baseCtx.Set("group", "Akiyo自营AIStudio-按量")
+		baseCtx.Set("task_plugin_key", "ratio-task")
+		pinMappingOrderPlugin(t, baseCtx, ratioPluginSource)
+		baseInfo.OriginModelName = "non-tiered-video"
+		baseInfo.UserGroup = "default"
+		baseInfo.UsingGroup = "Akiyo自营AIStudio-按量"
+		baseInfo.Billing = &imageReservation{limit: 1 << 30}
+		baseRes, baseErr := RelayTaskSubmit(baseCtx, baseInfo)
+		require.Nil(t, baseErr, "baseline submission error: %+v", baseErr)
+		assert.Equal(t, 1250000, baseRes.Quota)
+
+		// With user fixed_price = 0.04: exact net $0.04 * 500,000 = 20,000 (skips both 5x estimate and 10x submit adjustment)
+		c, info := newTaskSubmitContext(t, "non-tiered-video", "")
+		common.SetContextKey(c, constant.ContextKeyChannelBaseUrl, server.URL)
+		c.Set("group", "Akiyo自营AIStudio-按量")
+		c.Set("task_plugin_key", "ratio-task")
+		pinMappingOrderPlugin(t, c, ratioPluginSource)
+		info.OriginModelName = "non-tiered-video"
+		info.UserGroup = "default"
+		info.UsingGroup = "Akiyo自营AIStudio-按量"
+		info.Billing = &imageReservation{limit: 1 << 30}
+		info.UserSetting = kitdto.UserSetting{
+			BillingOverride: &kitdto.UserBillingOverride{
+				GroupRatios: map[string]float64{"Akiyo自营AIStudio-按量": 0.27},
+				ModelOverrides: map[string]kitdto.UserModelBillingOverride{
+					"non-tiered-video": {Mode: kitdto.UserModelOverrideFixedPrice, Value: 0.04},
+				},
+			},
+		}
+
+		result, taskErr := RelayTaskSubmit(c, info)
+		require.Nil(t, taskErr, "submission error: %+v", taskErr)
+		require.NotNil(t, result)
+		assert.Empty(t, info.PriceData.OtherRatios(), "OtherRatios must not scale fixed_price override")
+		assert.Equal(t, 20000, result.Quota)
+	})
+
+	// 3) User expr override on both tiered & globally unconfigured task models (IgnoreGroupRatio false vs true, and token expr rejection)
+	t.Run("expr override evaluates request expression and honors ignore_group_ratio", func(t *testing.T) {
+		for _, tc := range []struct {
+			name             string
+			modelName        string
+			expr             string
+			ignoreGroupRatio bool
+			wantQuota        int
+			wantPriceErr     bool
+		}{
+			{
+				name:             "request-param expr with personal group ratio on tiered model",
+				modelName:        "declared-model",
+				expr:             `tier("vip", fixed((param("duration") ?? 5) * 0.01))`,
+				ignoreGroupRatio: false,
+				// duration=8 -> $0.08 * 500,000 * 0.27 = 10,800
+				wantQuota: 10800,
+			},
+			{
+				name:             "request-param expr ignoring group ratio on unconfigured task model",
+				modelName:        "unconfigured-task-model",
+				expr:             `tier("vip", fixed((param("duration") ?? 5) * 0.01))`,
+				ignoreGroupRatio: true,
+				// duration=8 -> $0.08 * 500,000 * 1.0 = 40,000
+				wantQuota: 40000,
+			},
+			{
+				name:             "chat token expr fails closed on task request",
+				modelName:        "declared-model",
+				expr:             `tier("vip", p * 2 + c * 10)`,
+				ignoreGroupRatio: true,
+				wantPriceErr:     true,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				c, info := newTaskSubmitContext(t, tc.modelName, "")
+				c.Set("task_request", map[string]any{"prompt": "p", "duration": 8})
+				common.SetContextKey(c, constant.ContextKeyChannelBaseUrl, server.URL)
+				c.Set("group", "Akiyo自营AIStudio-按量")
+				c.Set("task_plugin_key", "task-override")
+				pinMappingOrderPlugin(t, c, usagePluginSource)
+				info.OriginModelName = tc.modelName
+				info.UserGroup = "default"
+				info.UsingGroup = "Akiyo自营AIStudio-按量"
+				info.Billing = &imageReservation{limit: 1 << 30}
+				info.UserSetting = kitdto.UserSetting{
+					BillingOverride: &kitdto.UserBillingOverride{
+						GroupRatios: map[string]float64{"Akiyo自营AIStudio-按量": 0.27},
+						ModelOverrides: map[string]kitdto.UserModelBillingOverride{
+							tc.modelName: {
+								Mode:             kitdto.UserModelOverrideExpr,
+								Expr:             tc.expr,
+								IgnoreGroupRatio: tc.ignoreGroupRatio,
+							},
+						},
+					},
+				}
+
+				result, taskErr := RelayTaskSubmit(c, info)
+				if tc.wantPriceErr {
+					require.NotNil(t, taskErr)
+					assert.Equal(t, "model_price_error", taskErr.Code)
+					return
+				}
+				require.Nil(t, taskErr, "submission error: %+v", taskErr)
+				require.NotNil(t, result)
+				assert.Equal(t, tc.wantQuota, result.Quota)
+			})
+		}
+	})
+
+	// 4) User multiplier override compounds cleanly with personal group ratio on tiered task usage expressions
+	t.Run("multiplier compounds once with personal group ratio on tiered task", func(t *testing.T) {
+		c, info := newTaskSubmitContext(t, "declared-model", "")
+		common.SetContextKey(c, constant.ContextKeyChannelBaseUrl, server.URL)
+		c.Set("group", "Akiyo自营AIStudio-按量")
+		c.Set("task_plugin_key", "task-override")
+		pinMappingOrderPlugin(t, c, usagePluginSource)
+		info.OriginModelName = "declared-model"
+		info.UserGroup = "default"
+		info.UsingGroup = "Akiyo自营AIStudio-按量"
+		info.Billing = &imageReservation{limit: 1 << 30}
+		info.UserSetting = kitdto.UserSetting{
+			BillingOverride: &kitdto.UserBillingOverride{
+				GroupRatios: map[string]float64{"Akiyo自营AIStudio-按量": 0.25},
+				ModelOverrides: map[string]kitdto.UserModelBillingOverride{
+					"declared-model": {Mode: kitdto.UserModelOverrideMultiplier, Value: 0.8},
+				},
+			},
+		}
+
+		result, taskErr := RelayTaskSubmit(c, info)
+		require.Nil(t, taskErr, "submission error: %+v", taskErr)
+		// 4s * $0.5 = $2.00 -> 1,000,000 * (0.25 * 0.8) = 200,000
+		assert.Equal(t, 200000, result.Quota)
+		require.NotNil(t, info.TieredBillingSnapshot)
+		settlement, _, err := service.EvaluateTaskCompletionUsage(info.TieredBillingSnapshot, map[string]any{"seconds": float64(6)})
+		require.NoError(t, err)
+		// 6s * $0.5 = $3.00 -> 1,500,000 * (0.25 * 0.8) = 300,000
+		assert.Equal(t, 300000, settlement.ActualQuotaAfterGroup)
+	})
+}

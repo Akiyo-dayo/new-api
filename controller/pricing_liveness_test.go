@@ -32,9 +32,21 @@ type pricingProbeHTTPResponse struct {
 func withPricingTestUsableGroups(t *testing.T, groups map[string]string) {
 	t.Helper()
 	prev := setting.GetUserUsableGroupsCopy()
+	prevRatios := ratio_setting.GetGroupRatioCopy()
+	seededRatios := ratio_setting.GetGroupRatioCopy()
+	for g := range groups {
+		if g == "" || g == "auto" || g == "all" {
+			continue
+		}
+		if _, exists := seededRatios[g]; !exists {
+			seededRatios[g] = 1.0
+		}
+	}
 	setting.UpdateUserUsableGroupsByJSONString(common.GetJsonString(groups))
+	_ = ratio_setting.UpdateGroupRatioByJSONString(common.GetJsonString(seededRatios))
 	t.Cleanup(func() {
 		setting.UpdateUserUsableGroupsByJSONString(common.GetJsonString(prev))
+		_ = ratio_setting.UpdateGroupRatioByJSONString(common.GetJsonString(prevRatios))
 	})
 }
 
@@ -281,6 +293,18 @@ func TestPricingModelValidationAuthzUnsupportedAndTruncation(t *testing.T) {
 
 	t.Run("rejects unauthorized group", func(t *testing.T) {
 		rec := invokeTestPricingModel(t, `{"model":"gpt-4o","group":"vip-secret"}`, 1, "default", common.RoleCommonUser)
+		assert.Equal(t, http.StatusForbidden, rec.Code)
+	})
+
+	t.Run("rejects usable group without configured ratio", func(t *testing.T) {
+		prevRatios := ratio_setting.GetGroupRatioCopy()
+		withoutPublic := ratio_setting.GetGroupRatioCopy()
+		delete(withoutPublic, "public")
+		require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(common.GetJsonString(withoutPublic)))
+		t.Cleanup(func() {
+			_ = ratio_setting.UpdateGroupRatioByJSONString(common.GetJsonString(prevRatios))
+		})
+		rec := invokeTestPricingModel(t, `{"model":"gpt-4o","group":"public"}`, 1, "default", common.RoleCommonUser)
 		assert.Equal(t, http.StatusForbidden, rec.Code)
 	})
 

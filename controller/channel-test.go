@@ -762,7 +762,11 @@ func isFreeProbeModel(info *relaycommon.RelayInfo, priceData hosttypes.PriceData
 		return true
 	}
 	if info != nil && info.TieredBillingSnapshot != nil {
-		return false
+		snap := info.TieredBillingSnapshot
+		return snap.EstimatedBillingUnit == billingexpr.BillingUnitRequest &&
+			snap.EstimatedQuotaBeforeGroup == 0 &&
+			snap.EstimatedQuotaAfterGroup == 0 &&
+			billingexpr.IsAlwaysZeroFixedPricingByHash(snap.ExprString, snap.ExprHash)
 	}
 	if priceData.UsePrice {
 		return priceData.ModelPrice <= 0

@@ -54,7 +54,8 @@ type Pricing struct {
 	// OrdinaryPricing reports that requests outside the plugin variants still
 	// pay the model-level price: chat requests to a plugin relaying the model,
 	// or requests to ordinary channels.
-	OrdinaryPricing bool `json:"ordinary_pricing,omitempty"`
+	OrdinaryPricing bool                         `json:"ordinary_pricing,omitempty"`
+	UserOverride    *dto.UserModelBillingOverride `json:"user_override,omitempty"`
 }
 
 type PricingVendor struct {

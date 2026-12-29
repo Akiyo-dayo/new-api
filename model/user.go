@@ -115,6 +115,9 @@ type User struct {
 	// RPMLimit 只在管理员编辑用户时传入：nil 不动，负数清除单独设置（回到分组/全局），
 	// 0 不限，正数是每分钟请求上限。存放在 Setting JSON 的 rpm_limit 里。
 	RPMLimit *int `json:"rpm_limit,omitempty" gorm:"-:all"`
+	// BillingOverride 只在管理员编辑用户时传入：nil 不动，空对象 {} 清除单独设置，
+	// 非空对象校验归一化后存放在 Setting JSON 的 billing_override 里。
+	BillingOverride *dto.UserBillingOverride `json:"billing_override,omitempty" gorm:"-:all"`
 }
 
 func (user *User) ToBaseUser() *UserBase {
@@ -189,12 +192,46 @@ func UpdateUserSetting(userId int, setting dto.UserSetting) error {
 	if userId == 0 {
 		return common.NewMessage("ID is empty!")
 	}
-	settingBytes, err := common.Marshal(setting)
-	if err != nil {
-		return err
+	return MutateUserSetting(userId, false, func(_ *User, st *dto.UserSetting) error {
+		*st = setting
+		return nil
+	})
+}
+
+// MutateUserSetting atomically reads, locks (FOR UPDATE), mutates, and persists
+// users.setting inside a database transaction. When preserveAdminFields is true,
+// admin-owned RPMLimit and BillingOverride from the locked database row are
+// unconditionally retained so concurrent self-service updates can never clobber
+// or resurrect admin billing overrides.
+func MutateUserSetting(userId int, preserveAdminFields bool, mutate func(current *User, setting *dto.UserSetting) error) error {
+	if userId == 0 {
+		return common.NewMessage("ID is empty!")
 	}
-	settingValue := string(settingBytes)
-	if err = DB.Model(&User{}).Where("id = ?", userId).Update("setting", settingValue).Error; err != nil {
+	if err := DB.Transaction(func(tx *gorm.DB) error {
+		var current User
+		if err := lockForUpdate(tx).Omit("password", "access_token").First(&current, userId).Error; err != nil {
+			return err
+		}
+		st := current.GetSetting()
+		var origRPM *int
+		if st.RPMLimit != nil {
+			v := *st.RPMLimit
+			origRPM = &v
+		}
+		origBO := st.BillingOverride.Clone()
+		if err := mutate(&current, &st); err != nil {
+			return err
+		}
+		if preserveAdminFields {
+			st.RPMLimit = origRPM
+			st.BillingOverride = origBO
+		}
+		settingBytes, err := common.Marshal(st)
+		if err != nil {
+			return err
+		}
+		return tx.Model(&User{}).Where("id = ?", userId).Update("setting", string(settingBytes)).Error
+	}); err != nil {
 		return err
 	}
 	return PublishUserAuthCache(userId)
@@ -404,6 +441,10 @@ func GetMaxUserId() int {
 }
 
 func GetAllUsers(pageInfo *common.PageInfo, sortOptions ...UserSortOptions) (users []*User, total int64, err error) {
+	return GetAllUsersFiltered(pageInfo, false, sortOptions...)
+}
+
+func GetAllUsersFiltered(pageInfo *common.PageInfo, hasBillingOverride bool, sortOptions ...UserSortOptions) (users []*User, total int64, err error) {
 	// Start transaction
 	tx := DB.Begin()
 	if tx.Error != nil {
@@ -415,8 +456,13 @@ func GetAllUsers(pageInfo *common.PageInfo, sortOptions ...UserSortOptions) (use
 		}
 	}()
 
+	query := tx.Unscoped().Model(&User{})
+	if hasBillingOverride {
+		query = applyHasBillingOverrideFilter(query)
+	}
+
 	// Get total count within transaction
-	err = tx.Unscoped().Model(&User{}).Count(&total).Error
+	err = query.Count(&total).Error
 	if err != nil {
 		tx.Rollback()
 		return nil, 0, err
@@ -424,7 +470,7 @@ func GetAllUsers(pageInfo *common.PageInfo, sortOptions ...UserSortOptions) (use
 
 	// Get paginated users within same transaction
 	order := resolveUserSortOptions(sortOptions)
-	err = order.Apply(tx.Unscoped()).Limit(pageInfo.GetPageSize()).Offset(pageInfo.GetStartIdx()).Omit("password", "access_token").Find(&users).Error
+	err = order.Apply(query.Omit("password", "access_token")).Limit(pageInfo.GetPageSize()).Offset(pageInfo.GetStartIdx()).Find(&users).Error
 	if err != nil {
 		tx.Rollback()
 		return nil, 0, err
@@ -439,6 +485,10 @@ func GetAllUsers(pageInfo *common.PageInfo, sortOptions ...UserSortOptions) (use
 }
 
 func SearchUsers(keyword string, group string, role *int, status *int, startIdx int, num int, sortOptions ...UserSortOptions) ([]*User, int64, error) {
+	return SearchUsersFiltered(keyword, group, role, status, false, startIdx, num, sortOptions...)
+}
+
+func SearchUsersFiltered(keyword string, group string, role *int, status *int, hasBillingOverride bool, startIdx int, num int, sortOptions ...UserSortOptions) ([]*User, int64, error) {
 	var users []*User
 	var total int64
 	var err error
@@ -482,6 +532,9 @@ func SearchUsers(keyword string, group string, role *int, status *int, startIdx 
 		} else {
 			query = query.Where("deleted_at IS NULL").Where("status = ?", *status)
 		}
+	}
+	if hasBillingOverride {
+		query = applyHasBillingOverrideFilter(query)
 	}
 
 	// 获取总数
@@ -883,7 +936,7 @@ func (user *User) Edit(updatePassword bool) error {
 	}); err != nil {
 		return err
 	}
-	if err := updateUserCache(*user); err != nil {
+	if err := PublishUserAuthCache(user.Id); err != nil {
 		return err
 	}
 	if user.AuthVersion > previousAuthVersion {
@@ -914,15 +967,28 @@ func (user *User) EditWithTx(tx *gorm.DB, updatePassword bool) error {
 	}
 
 	current := User{}
-	if err = tx.First(&current, user.Id).Error; err != nil {
+	if err = lockForUpdate(tx).First(&current, user.Id).Error; err != nil {
 		return err
 	}
-	if newUser.RPMLimit != nil {
+	if newUser.RPMLimit != nil || newUser.BillingOverride != nil {
 		currentSetting := current.GetSetting()
-		if *newUser.RPMLimit < 0 {
-			currentSetting.RPMLimit = nil
-		} else {
-			currentSetting.RPMLimit = common.GetPointer(*newUser.RPMLimit)
+		if newUser.RPMLimit != nil {
+			if *newUser.RPMLimit < 0 {
+				currentSetting.RPMLimit = nil
+			} else {
+				currentSetting.RPMLimit = common.GetPointer(*newUser.RPMLimit)
+			}
+		}
+		if newUser.BillingOverride != nil {
+			normalizedOverride, err := ValidateAndNormalizeUserBillingOverride(newUser.BillingOverride)
+			if err != nil {
+				return err
+			}
+			if normalizedOverride.IsEmpty() {
+				currentSetting.BillingOverride = nil
+			} else {
+				currentSetting.BillingOverride = normalizedOverride
+			}
 		}
 		settingBytes, err := common.Marshal(currentSetting)
 		if err != nil {

@@ -158,8 +158,14 @@ func TestPricingModel(c *gin.Context) {
 	}
 
 	userGroup := common.GetContextKeyString(c, constant.ContextKeyUserGroup)
-	usableGroup := service.GetUserUsableGroups(userGroup)
-	if _, ok := usableGroup[group]; !ok {
+	if userGroup == "" && model.DB != nil {
+		if userCache, err := model.GetUserCache(callerUserID); err == nil && userCache != nil {
+			userGroup = userCache.Group
+		}
+	}
+	userSetting := service.GetContextUserSetting(c)
+	usableGroup := service.GetUserUsableGroupsWithSetting(userGroup, userSetting)
+	if _, ok := usableGroup[group]; !ok || !service.GroupHasConfiguredRatioWithSetting(userGroup, group, userSetting) {
 		common.ApiErrorStatus(c, http.StatusForbidden, common.NewMessage("Group is not available"))
 		return
 	}

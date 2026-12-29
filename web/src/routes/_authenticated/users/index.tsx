@@ -36,6 +36,8 @@ const usersSearchSchema = z.object({
     .optional()
     .catch([]),
   group: z.array(z.string()).optional().catch([]),
+  has_billing_override: z.boolean().optional().catch(undefined),
+  view: z.enum(['all', 'special_pricing']).optional().catch(undefined),
 })
 
 export const Route = createFileRoute('/_authenticated/users/')({

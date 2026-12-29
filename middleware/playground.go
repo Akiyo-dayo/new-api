@@ -8,9 +8,39 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/gin-gonic/gin"
 )
+
+func validatePlaygroundGroupAccess(userGroup, group string, userSetting dto.UserSetting) (accessDenied bool, unconfigured bool, detail string) {
+	if group == "" {
+		return false, false, ""
+	}
+	if ratioRange, isRatioRange, rangeErr := ratio_setting.ParseTokenGroupRatioRange(group); isRatioRange {
+		if rangeErr != nil {
+			return false, true, rangeErr.Error()
+		}
+		if len(service.GetUserGroupsInRatioRangeWithSetting(userGroup, ratioRange, userSetting)) == 0 {
+			return true, false, fmt.Sprintf("no usable group in ratio range %s", ratioRange)
+		}
+		return false, false, ""
+	}
+	if group != userGroup && !service.GroupInUserUsableGroupsWithSetting(userGroup, group, userSetting) {
+		return true, false, "Group access denied"
+	}
+	if group == "auto" {
+		if len(service.GetUserAutoGroupWithSetting(userGroup, userSetting)) == 0 {
+			return false, true, "Group is not configured"
+		}
+		return false, false, ""
+	}
+	if !service.GroupHasConfiguredRatioWithSetting(userGroup, group, userSetting) {
+		return false, true, "Group is not configured"
+	}
+	return false, false, ""
+}
 
 // PlaygroundContext authenticates through UserAuth first, then uses the normal
 // relay pipeline without issuing or persisting an API key. Paths are registered
@@ -37,6 +67,7 @@ func PlaygroundContext() gin.HandlerFunc {
 			return
 		}
 		user.WriteContext(c)
+		userSetting := user.GetSetting()
 		group := user.Group
 		if c.Request.Method == http.MethodPost {
 			c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 32<<20)
@@ -48,12 +79,8 @@ func PlaygroundContext() gin.HandlerFunc {
 			if request.Group != "" {
 				group = request.Group
 			}
-			if group != user.Group && !service.GroupInUserUsableGroups(user.Group, group) {
-				abortWithOpenAiMessage(c, http.StatusForbidden, "Group access denied")
-				return
-			}
-			if !service.GroupHasConfiguredRatio(user.Group, group) {
-				abortWithOpenAiMessage(c, http.StatusForbidden, "Group is not configured")
+			if denied, unconfigured, msg := validatePlaygroundGroupAccess(user.Group, group, userSetting); denied || unconfigured {
+				abortWithOpenAiMessage(c, http.StatusForbidden, msg)
 				return
 			}
 		}
@@ -63,6 +90,7 @@ func PlaygroundContext() gin.HandlerFunc {
 		}
 		// A dashboard administrator still only accesses their own playground tasks.
 		c.Set("role", common.RoleCommonUser)
+		c.Set("is_playground", true)
 		common.SetContextKey(c, constant.ContextKeyUsingGroup, group)
 		originalPath, originalURI := c.Request.URL.Path, c.Request.RequestURI
 		c.Request.URL.Path = "/v1/" + strings.TrimPrefix(originalPath, "/pg/")

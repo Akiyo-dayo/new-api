@@ -37,6 +37,7 @@ func setupDashboardAuthMiddlewareTest(t *testing.T) {
 	model.DB = db
 	model.LOG_DB = db
 	common.SetMainDatabaseType(common.DatabaseTypeSQLite)
+	model.InitColumnNames()
 	common.RedisEnabled = false
 	common.SessionSecret = "middleware-auth-test-secret"
 	require.NoError(t, model.EnsureLegacyAccessTokenRetireAt(time.Now().Unix()))
@@ -44,6 +45,7 @@ func setupDashboardAuthMiddlewareTest(t *testing.T) {
 		model.DB = previousDB
 		model.LOG_DB = previousLogDB
 		common.SetMainDatabaseType(previousType)
+		model.InitColumnNames()
 		common.RedisEnabled = previousRedis
 		common.SessionSecret = previousSecret
 	})

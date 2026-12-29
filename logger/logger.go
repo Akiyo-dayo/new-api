@@ -39,6 +39,20 @@ func GetCurrentLogPath() string {
 	return currentLogPath
 }
 
+func CloseLogger() {
+	currentLogPathMu.Lock()
+	oldFile := currentLogFile
+	currentLogPath = ""
+	currentLogFile = nil
+	currentLogPathMu.Unlock()
+
+	if oldFile != nil {
+		common.LogWriterMu.Lock()
+		_ = oldFile.Close()
+		common.LogWriterMu.Unlock()
+	}
+}
+
 func SetupLogger() {
 	defer func() {
 		setupLogWorking = false

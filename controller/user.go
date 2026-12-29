@@ -335,10 +335,16 @@ func Register(c *gin.Context) {
 	return
 }
 
+func parseHasBillingOverrideQuery(c *gin.Context) bool {
+	v := strings.ToLower(strings.TrimSpace(c.Query("has_billing_override")))
+	return v == "true" || v == "1"
+}
+
 func GetAllUsers(c *gin.Context) {
 	pageInfo := common.GetPageQuery(c)
 	sortOptions := model.NewUserSortOptions(c.Query("sort_by"), c.Query("sort_order"))
-	users, total, err := model.GetAllUsers(pageInfo, sortOptions)
+	hasBillingOverride := parseHasBillingOverrideQuery(c)
+	users, total, err := model.GetAllUsersFiltered(pageInfo, hasBillingOverride, sortOptions)
 	if err != nil {
 		common.ApiError(c, err)
 		return
@@ -366,9 +372,10 @@ func SearchUsers(c *gin.Context) {
 			status = &parsed
 		}
 	}
+	hasBillingOverride := parseHasBillingOverrideQuery(c)
 	pageInfo := common.GetPageQuery(c)
 	sortOptions := model.NewUserSortOptions(c.Query("sort_by"), c.Query("sort_order"))
-	users, total, err := model.SearchUsers(keyword, group, role, status, pageInfo.GetStartIdx(), pageInfo.GetPageSize(), sortOptions)
+	users, total, err := model.SearchUsersFiltered(keyword, group, role, status, hasBillingOverride, pageInfo.GetStartIdx(), pageInfo.GetPageSize(), sortOptions)
 	if err != nil {
 		common.ApiError(c, err)
 		return
@@ -488,6 +495,10 @@ func GetSelf(c *gin.Context) {
 	return
 }
 
+func SanitizeUserSettingForSelf(rawSetting string) string {
+	return dto.SanitizeUserSettingForSelf(rawSetting)
+}
+
 // buildSelfUserData is the single safe dashboard-user DTO used by GetSelf,
 // login and refresh. It intentionally excludes password, management PAT and
 // administrator-only remarks.
@@ -518,7 +529,7 @@ func buildSelfUserData(user *model.User) map[string]any {
 		"aff_history_quota": user.AffHistoryQuota,
 		"inviter_id":        user.InviterId,
 		"linux_do_id":       user.LinuxDOId,
-		"setting":           user.Setting,
+		"setting":           SanitizeUserSettingForSelf(user.Setting),
 		"stripe_customer":   user.StripeCustomer,
 		"sidebar_modules":   userSetting.SidebarModules, // 正确提取sidebar_modules字段
 		"permissions":       permissions,
@@ -625,7 +636,8 @@ func GetUserModels(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
-	groups := service.GetUserUsableGroups(user.Group)
+	userSetting := user.GetSetting()
+	groups := service.GetUserUsableGroupsWithSetting(user.Group, userSetting)
 	group := c.Query("group")
 	var groupsToQuery []string
 	switch {
@@ -635,7 +647,7 @@ func GetUserModels(c *gin.Context) {
 		}
 	case group == "auto":
 		if _, ok := groups[group]; ok {
-			groupsToQuery = service.GetUserAutoGroup(user.Group)
+			groupsToQuery = service.GetUserAutoGroupWithSetting(user.Group, userSetting)
 		}
 	default:
 		if _, ok := groups[group]; ok {
@@ -669,6 +681,14 @@ func UpdateUser(c *gin.Context) {
 		common.ApiErrorT(c, "Invalid input {{error}}", map[string]any{"error": fmt.Sprintf("rpm_limit must not exceed %d", setting.MaxModelRequestRPM)})
 		return
 	}
+	if updatedUser.BillingOverride != nil {
+		normalizedOverride, err := model.ValidateAndNormalizeUserBillingOverride(updatedUser.BillingOverride)
+		if err != nil {
+			common.ApiErrorT(c, "Invalid input {{error}}", map[string]any{"error": err.Error()})
+			return
+		}
+		updatedUser.BillingOverride = normalizedOverride
+	}
 	originUser, err := model.GetUserById(updatedUser.Id, false)
 	if err != nil {
 		common.ApiError(c, err)
@@ -688,6 +708,9 @@ func UpdateUser(c *gin.Context) {
 	auditParams := map[string]any{
 		"username": originUser.Username,
 		"id":       updatedUser.Id,
+	}
+	if updatedUser.BillingOverride != nil {
+		auditParams["billing_override_updated"] = true
 	}
 	// Resetting a password or rewriting the admin permission matrix changes what
 	// the managed account can do or who can sign in to it.
@@ -804,21 +827,12 @@ func UpdateSelf(c *gin.Context) {
 	// 检查是否是用户设置更新请求 (sidebar_modules 或 language)
 	if sidebarModules, sidebarExists := requestData["sidebar_modules"]; sidebarExists && !passwordRequested {
 		userId := c.GetInt("id")
-		user, err := model.GetUserById(userId, false)
-		if err != nil {
-			common.ApiError(c, err)
-			return
-		}
-
-		// 获取当前用户设置
-		currentSetting := user.GetSetting()
-
-		// 更新sidebar_modules字段
-		if sidebarModulesStr, ok := sidebarModules.(string); ok {
-			currentSetting.SidebarModules = sidebarModulesStr
-		}
-
-		if err := model.UpdateUserSetting(user.Id, currentSetting); err != nil {
+		if err := model.MutateUserSetting(userId, true, func(_ *model.User, currentSetting *dto.UserSetting) error {
+			if sidebarModulesStr, ok := sidebarModules.(string); ok {
+				currentSetting.SidebarModules = sidebarModulesStr
+			}
+			return nil
+		}); err != nil {
 			common.ApiErrorT(c, "Update failed")
 			return
 		}
@@ -830,21 +844,12 @@ func UpdateSelf(c *gin.Context) {
 	// 检查是否是语言偏好更新请求
 	if language, langExists := requestData["language"]; langExists && !passwordRequested {
 		userId := c.GetInt("id")
-		user, err := model.GetUserById(userId, false)
-		if err != nil {
-			common.ApiError(c, err)
-			return
-		}
-
-		// 获取当前用户设置
-		currentSetting := user.GetSetting()
-
-		// 更新language字段
-		if langStr, ok := language.(string); ok {
-			currentSetting.Language = langStr
-		}
-
-		if err := model.UpdateUserSetting(user.Id, currentSetting); err != nil {
+		if err := model.MutateUserSetting(userId, true, func(_ *model.User, currentSetting *dto.UserSetting) error {
+			if langStr, ok := language.(string); ok {
+				currentSetting.Language = langStr
+			}
+			return nil
+		}); err != nil {
 			common.ApiErrorT(c, "Update failed")
 			return
 		}
@@ -1421,56 +1426,50 @@ func UpdateUserSetting(c *gin.Context) {
 	}
 
 	userId := c.GetInt("id")
-	user, err := model.GetUserById(userId, true)
-	if err != nil {
-		common.ApiError(c, err)
-		return
-	}
-	// 从已保存的设置出发，语言、侧边栏、扣费策略、管理员设的 RPMLimit 等不由此表单管理的字段保持不变；
-	// 请求未携带的开关也保持原值
-	settings := user.GetSetting()
-	settings.NotifyType = req.QuotaWarningType
-	settings.QuotaWarningThreshold = req.QuotaWarningThreshold
-	settings.AcceptUnsetRatioModel = req.AcceptUnsetModelRatioModel
-	settings.RecordIpLog = req.RecordIpLog
-	if req.QuotaWarningEnabled != nil {
-		settings.QuotaWarningEnabled = req.QuotaWarningEnabled
-	}
-	if user.Role >= common.RoleAdminUser {
-		if req.UpstreamModelUpdateNotifyEnabled != nil {
-			settings.UpstreamModelUpdateNotifyEnabled = *req.UpstreamModelUpdateNotifyEnabled
+	if err := model.MutateUserSetting(userId, true, func(user *model.User, settings *dto.UserSetting) error {
+		// 从已保存的设置出发，语言、侧边栏、扣费策略、管理员设的 RPMLimit 和 BillingOverride 等不由此表单管理的字段保持不变；
+		// 请求未携带的开关也保持原值
+		settings.NotifyType = req.QuotaWarningType
+		settings.QuotaWarningThreshold = req.QuotaWarningThreshold
+		settings.AcceptUnsetRatioModel = req.AcceptUnsetModelRatioModel
+		settings.RecordIpLog = req.RecordIpLog
+		if req.QuotaWarningEnabled != nil {
+			settings.QuotaWarningEnabled = req.QuotaWarningEnabled
 		}
-		if req.ChannelNotifyEnabled != nil {
-			settings.ChannelNotifyEnabled = req.ChannelNotifyEnabled
+		if user.Role >= common.RoleAdminUser {
+			if req.UpstreamModelUpdateNotifyEnabled != nil {
+				settings.UpstreamModelUpdateNotifyEnabled = *req.UpstreamModelUpdateNotifyEnabled
+			}
+			if req.ChannelNotifyEnabled != nil {
+				settings.ChannelNotifyEnabled = req.ChannelNotifyEnabled
+			}
 		}
-	}
 
-	// 只保留所选通知方式的配置，其他方式的配置清空
-	settings.WebhookUrl, settings.WebhookSecret = "", ""
-	settings.NotificationEmail = ""
-	settings.BarkUrl = ""
-	settings.GotifyUrl, settings.GotifyToken, settings.GotifyPriority = "", "", 0
-	switch req.QuotaWarningType {
-	case dto.NotifyTypeWebhook:
-		settings.WebhookUrl = req.WebhookUrl
-		settings.WebhookSecret = req.WebhookSecret
-	case dto.NotifyTypeEmail:
-		settings.NotificationEmail = req.NotificationEmail
-	case dto.NotifyTypeBark:
-		settings.BarkUrl = req.BarkUrl
-	case dto.NotifyTypeGotify:
-		settings.GotifyUrl = req.GotifyUrl
-		settings.GotifyToken = req.GotifyToken
-		// Gotify优先级范围0-10，超出范围则使用默认值5
-		if req.GotifyPriority < 0 || req.GotifyPriority > 10 {
-			settings.GotifyPriority = 5
-		} else {
-			settings.GotifyPriority = req.GotifyPriority
+		// 只保留所选通知方式的配置，其他方式的配置清空
+		settings.WebhookUrl, settings.WebhookSecret = "", ""
+		settings.NotificationEmail = ""
+		settings.BarkUrl = ""
+		settings.GotifyUrl, settings.GotifyToken, settings.GotifyPriority = "", "", 0
+		switch req.QuotaWarningType {
+		case dto.NotifyTypeWebhook:
+			settings.WebhookUrl = req.WebhookUrl
+			settings.WebhookSecret = req.WebhookSecret
+		case dto.NotifyTypeEmail:
+			settings.NotificationEmail = req.NotificationEmail
+		case dto.NotifyTypeBark:
+			settings.BarkUrl = req.BarkUrl
+		case dto.NotifyTypeGotify:
+			settings.GotifyUrl = req.GotifyUrl
+			settings.GotifyToken = req.GotifyToken
+			// Gotify优先级范围0-10，超出范围则使用默认值5
+			if req.GotifyPriority < 0 || req.GotifyPriority > 10 {
+				settings.GotifyPriority = 5
+			} else {
+				settings.GotifyPriority = req.GotifyPriority
+			}
 		}
-	}
-
-	// 更新用户设置
-	if err := model.UpdateUserSetting(user.Id, settings); err != nil {
+		return nil
+	}); err != nil {
 		common.ApiErrorT(c, "Update failed")
 		return
 	}

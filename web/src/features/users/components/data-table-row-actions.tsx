@@ -114,7 +114,7 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
       const result = await manageUser(user.id, action, proof.proof_token)
       if (result.success) {
         toast.success(t(getUserActionMessage(action)))
-        triggerRefresh()
+        triggerRefresh(user.id)
       } else {
         handleServerError(result, t('Failed to {{action}} user', { action }))
       }
@@ -141,7 +141,7 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
       const result = await resetUserPasskey(user.id, proof.proof_token)
       if (result.success) {
         toast.success(t('Passkey reset successfully'))
-        triggerRefresh()
+        triggerRefresh(user.id)
       } else {
         handleServerError(result, t('Failed to reset Passkey'))
       }
@@ -170,7 +170,7 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
       const result = await resetUserTwoFA(user.id, proof.proof_token)
       if (result.success) {
         toast.success(t('Two-factor authentication reset'))
-        triggerRefresh()
+        triggerRefresh(user.id)
       } else {
         handleServerError(result, t('Failed to reset 2FA'))
       }

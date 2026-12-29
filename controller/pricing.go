@@ -7,6 +7,8 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/pkg/billingexpr"
+	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
@@ -15,10 +17,7 @@ import (
 )
 
 func filterPricingByUsableGroups(pricing []model.Pricing, usableGroup map[string]string) []model.Pricing {
-	if len(pricing) == 0 {
-		return pricing
-	}
-	if len(usableGroup) == 0 {
+	if len(pricing) == 0 || len(usableGroup) == 0 {
 		return []model.Pricing{}
 	}
 
@@ -49,10 +48,74 @@ func filterModelStatsByPricing(stats map[string]service.ModelSquareStat, pricing
 	return filtered
 }
 
+func applyUserModelOverridesToPricing(pricing []model.Pricing, override *dto.UserBillingOverride) []model.Pricing {
+	if !override.IsEffective() || len(override.ModelOverrides) == 0 || len(pricing) == 0 {
+		return pricing
+	}
+	for i := range pricing {
+		ov, ok := override.ModelOverrides[pricing[i].ModelName]
+		if !ok {
+			continue
+		}
+		ovCopy := ov
+		switch ov.Mode {
+		case dto.UserModelOverrideFixedPrice:
+			pricing[i].QuotaType = 1
+			pricing[i].ModelPrice = ov.Value
+			pricing[i].BillingMode = "tiered_expr"
+			pricing[i].BillingExpr = dto.SyntheticFixedBillingExpr(ov.Value)
+			pricing[i].BillingPluginVariants = nil
+			pricing[i].OrdinaryPricing = false
+			pricing[i].PriceConfigured = true
+			pricing[i].UserOverride = &ovCopy
+		case dto.UserModelOverrideExpr:
+			pricing[i].BillingMode = "tiered_expr"
+			pricing[i].BillingExpr = ov.Expr
+			pricing[i].BillingPluginVariants = nil
+			pricing[i].OrdinaryPricing = false
+			pricing[i].PriceConfigured = true
+			pricing[i].UserOverride = &ovCopy
+		case dto.UserModelOverrideMultiplier:
+			if len(pricing[i].BillingPluginVariants) > 0 {
+				clonedVariants := make([]model.PricingPluginVariant, len(pricing[i].BillingPluginVariants))
+				copy(clonedVariants, pricing[i].BillingPluginVariants)
+				for j := range clonedVariants {
+					if clonedVariants[j].BillingMode == "tiered_expr" && clonedVariants[j].BillingExpr != "" {
+						if scaledVariantExpr, err := billingexpr.ScaleExprByMultiplier(clonedVariants[j].BillingExpr, ov.Value); err == nil {
+							clonedVariants[j].BillingExpr = scaledVariantExpr
+						}
+					}
+				}
+				pricing[i].BillingPluginVariants = clonedVariants
+			}
+			if pricing[i].BillingMode == "tiered_expr" && pricing[i].BillingExpr != "" {
+				if scaledExpr, err := billingexpr.ScaleExprByMultiplier(pricing[i].BillingExpr, ov.Value); err == nil {
+					pricing[i].BillingExpr = scaledExpr
+				}
+			} else if pricing[i].QuotaType == 1 {
+				pricing[i].ModelPrice *= ov.Value
+			} else {
+				pricing[i].ModelRatio *= ov.Value
+			}
+			pricing[i].UserOverride = &ovCopy
+		}
+	}
+	return pricing
+}
+
 func GetPricing(c *gin.Context) {
 	userGroup := common.GetContextKeyString(c, constant.ContextKeyUserGroup)
-	usableGroup := service.GetUserUsableGroups(userGroup)
+	if userGroup == "" {
+		if id := c.GetInt("id"); id > 0 && model.DB != nil {
+			if userCache, err := model.GetUserCache(id); err == nil && userCache != nil {
+				userGroup = userCache.Group
+			}
+		}
+	}
+	userSetting := service.GetContextUserSetting(c)
+	usableGroup := service.GetUserUsableGroupsWithSetting(userGroup, userSetting)
 	pricing := filterPricingByUsableGroups(model.GetPricing(), usableGroup)
+	pricing = applyUserModelOverridesToPricing(pricing, userSetting.BillingOverride)
 	groupRatio := ratio_setting.GetGroupRatioCopy()
 	for group := range groupRatio {
 		if _, ok := usableGroup[group]; !ok {
@@ -65,6 +128,13 @@ func GetPricing(c *gin.Context) {
 			}
 		}
 	}
+	if userSetting.BillingOverride.IsEffective() {
+		for group, ratio := range userSetting.BillingOverride.GroupRatios {
+			if _, ok := usableGroup[group]; ok {
+				groupRatio[group] = ratio
+			}
+		}
+	}
 
 	c.JSON(200, gin.H{
 		"success":            true,
@@ -73,7 +143,7 @@ func GetPricing(c *gin.Context) {
 		"group_ratio":        groupRatio,
 		"usable_group":       usableGroup,
 		"supported_endpoint": model.GetSupportedEndpointMap(),
-		"auto_groups":        service.GetUserAutoGroup(userGroup),
+		"auto_groups":        service.GetUserAutoGroupWithSetting(userGroup, userSetting),
 		"group_display":      service.ResolveGroupDisplay(groupRatio),
 		"model_stats":        filterModelStatsByPricing(service.GetModelSquareStats(), pricing),
 		"rate_limit":         service.ResolveRateLimitDisplay(usableGroup),

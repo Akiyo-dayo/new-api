@@ -21,6 +21,125 @@ import { z } from 'zod'
 import type { AdminPermissionMatrix } from '@/lib/admin-permissions'
 
 // ============================================================================
+// User Billing Override Schema & Types
+// ============================================================================
+
+export const userModelOverrideModeSchema = z.enum([
+  'fixed_price',
+  'multiplier',
+  'expr',
+])
+export type UserModelOverrideMode = z.infer<typeof userModelOverrideModeSchema>
+
+export const MAX_BILLING_OVERRIDE_VALUE = 1_000_000
+
+export const userModelBillingOverrideSchema = z.object({
+  mode: userModelOverrideModeSchema,
+  value: z.number().min(0).max(MAX_BILLING_OVERRIDE_VALUE).optional(),
+  expr: z.string().optional(),
+  ignore_group_ratio: z.boolean().optional(),
+})
+export type UserModelBillingOverride = z.infer<
+  typeof userModelBillingOverrideSchema
+>
+
+export const userBillingOverrideSchema = z.object({
+  note: z
+    .string()
+    .refine((val) => [...val.trim()].length <= 255, {
+      message: 'Memo must be at most 255 characters',
+    })
+    .optional(),
+  expires_at: z.number().int().min(0).optional(),
+  extra_usable_groups: z.array(z.string()).optional(),
+  group_ratios: z
+    .record(z.string(), z.number().min(0).max(MAX_BILLING_OVERRIDE_VALUE))
+    .optional(),
+  model_overrides: z
+    .record(z.string(), userModelBillingOverrideSchema)
+    .optional(),
+})
+export type UserBillingOverride = z.infer<typeof userBillingOverrideSchema>
+
+// ============================================================================
+// Special Pricing & Group Risk Ledger Types
+// ============================================================================
+
+export type SpecialPricingRiskFlag =
+  | 'free_zero'
+  | 'deep_discount'
+  | 'above_public'
+  | 'expired'
+  | 'expiring_soon'
+
+export interface SpecialPricingGroupRule {
+  source: 'personal_override' | 'user_group' | 'group_group_ratio'
+  target_group: string
+  public_ratio: number
+  public_ratio_configured: boolean
+  effective_ratio: number
+  discount_ratio?: number | null
+  risk_flags: SpecialPricingRiskFlag[]
+}
+
+export interface SpecialPricingExtraGroup {
+  source: 'personal_override' | 'group_special_usable'
+  group: string
+  action: 'add' | 'remove'
+  description?: string
+}
+
+export interface SpecialPricingModelRule {
+  model_name: string
+  mode: 'fixed_price' | 'multiplier' | 'expr'
+  value?: number
+  expr?: string
+  ignore_group_ratio?: boolean
+  public_summary: string
+  public_fixed_price?: number | null
+  effective_summary: string
+  discount_ratio?: number | null
+  risk_flags: SpecialPricingRiskFlag[]
+}
+
+export interface SpecialPricingUserItem {
+  user_id: number
+  username: string
+  display_name: string
+  status: number
+  group: string
+  is_special_user_group: boolean
+  user_group_base_ratio: number
+  user_group_has_ratio: boolean
+  quota: number
+  used_quota: number
+  request_count: number
+  remark?: string
+  override_note?: string
+  expires_at?: number
+  is_expired: boolean
+  is_expiring_soon: boolean
+  risk_flags: SpecialPricingRiskFlag[]
+  group_rules: SpecialPricingGroupRule[]
+  extra_groups: SpecialPricingExtraGroup[]
+  model_rules: SpecialPricingModelRule[]
+}
+
+export interface SpecialPricingOverviewData {
+  generated_at: number
+  summary: {
+    total_special_users: number
+    personal_override_users: number
+    special_group_users: number
+    free_zero_users: number
+    deep_discount_users: number
+    expired_or_expiring_users: number
+    total_used_quota: number
+  }
+  items: SpecialPricingUserItem[]
+}
+
+// ============================================================================
 // User Schema & Types
 // ============================================================================
 
@@ -95,6 +214,7 @@ export interface GetUsersParams {
   page_size?: number
   sort_by?: UserSortBy
   sort_order?: UserSortOrder
+  has_billing_override?: boolean
 }
 
 export interface GetUsersResponse {
@@ -117,6 +237,7 @@ export interface SearchUsersParams {
   page_size?: number
   sort_by?: UserSortBy
   sort_order?: UserSortOrder
+  has_billing_override?: boolean
 }
 
 export interface UserFormData {
@@ -129,6 +250,8 @@ export interface UserFormData {
   remark?: string // Only used when updating user
   /** Only used when updating user: -1 clears the per-user RPM, 0 = unlimited. */
   rpm_limit?: number
+  /** Only used when updating user: normalized personal billing & group overrides. */
+  billing_override?: UserBillingOverride
   admin_permissions?: AdminPermissionMatrix
 }
 

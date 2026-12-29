@@ -19,7 +19,8 @@ For commercial licensing, please contact support@quantumnous.com
 import { useQuery } from '@tanstack/react-query'
 import { getRouteApi } from '@tanstack/react-router'
 import type { OnChangeFn, SortingState } from '@tanstack/react-table'
-import { useMemo, useState } from 'react'
+import { Sparkles } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import {
@@ -28,6 +29,7 @@ import {
   DataTablePage,
   useDataTable,
 } from '@/components/data-table'
+import { Button } from '@/components/ui/button'
 import { useMediaQuery } from '@/hooks'
 import { useTableUrlState } from '@/hooks/use-table-url-state'
 import {
@@ -69,6 +71,14 @@ export function UsersTable() {
   const isMobile = useMediaQuery('(max-width: 640px)')
   const [sorting, setSorting] = useState<SortingState>([])
 
+  const routeSearch = route.useSearch()
+  const routeNavigate = route.useNavigate()
+  const hasBillingOverrideFilter =
+    (routeSearch as { has_billing_override?: unknown }).has_billing_override ===
+      true ||
+    (routeSearch as { has_billing_override?: unknown }).has_billing_override ===
+      'true'
+
   const {
     globalFilter,
     onGlobalFilterChange,
@@ -78,8 +88,8 @@ export function UsersTable() {
     onPaginationChange,
     ensurePageInRange,
   } = useTableUrlState({
-    search: route.useSearch(),
-    navigate: route.useNavigate(),
+    search: routeSearch,
+    navigate: routeNavigate,
     pagination: { defaultPage: 1, defaultPageSize: isMobile ? 10 : 20 },
     globalFilter: { enabled: true, key: 'filter' },
     columnFilters: [
@@ -88,6 +98,17 @@ export function UsersTable() {
       { columnId: 'group', searchKey: 'group', type: 'array' },
     ],
   })
+
+  const handleToggleBillingOverrideFilter = () => {
+    const next = !hasBillingOverrideFilter
+    routeNavigate({
+      search: (prev) => ({
+        ...prev,
+        page: undefined,
+        has_billing_override: next ? true : undefined,
+      }),
+    })
+  }
   const statusFilter =
     (columnFilters.find((filter) => filter.id === 'status')?.value as
       | string[]
@@ -139,6 +160,7 @@ export function UsersTable() {
       statusFilter,
       roleFilter,
       groupFilter,
+      hasBillingOverrideFilter,
       sortParams,
       refreshTrigger,
     ],
@@ -152,6 +174,7 @@ export function UsersTable() {
         p: pagination.pageIndex + 1,
         page_size: pagination.pageSize,
         ...sortParams,
+        ...(hasBillingOverrideFilter ? { has_billing_override: true } : {}),
       }
 
       const result =
@@ -182,9 +205,22 @@ export function UsersTable() {
 
   const users = data?.items || []
 
+  useEffect(() => {
+    if (
+      !isLoading &&
+      !isFetching &&
+      data !== undefined &&
+      data.total === 0 &&
+      pagination.pageIndex > 0
+    ) {
+      onPaginationChange({ ...pagination, pageIndex: 0 })
+    }
+  }, [isLoading, isFetching, data, pagination, onPaginationChange])
+
   const { table } = useDataTable({
     data: users,
     columns,
+    getRowId: (row) => String(row.id),
     enableRowSelection: true,
     columnFilters,
     globalFilter,
@@ -229,6 +265,32 @@ export function UsersTable() {
       toolbarProps={{
         searchPlaceholder: t('Filter by username, name or email...'),
         searchDebounceMs: 500,
+        hasAdditionalFilters: hasBillingOverrideFilter,
+        onReset: () => {
+          if (hasBillingOverrideFilter) {
+            routeNavigate({
+              search: (prev) => ({
+                ...prev,
+                page: undefined,
+                has_billing_override: undefined,
+              }),
+            })
+          }
+        },
+        additionalSearch: (
+          <Button
+            type='button'
+            size='sm'
+            variant={hasBillingOverrideFilter ? 'default' : 'outline'}
+            aria-pressed={hasBillingOverrideFilter}
+            onClick={handleToggleBillingOverrideFilter}
+            className='h-8 gap-1.5 border-dashed data-[pressed=true]:border-solid'
+            data-pressed={hasBillingOverrideFilter ? 'true' : undefined}
+          >
+            <Sparkles className='size-3.5' />
+            {t('Billing Overrides Only')}
+          </Button>
+        ),
         filters: [
           {
             columnId: 'status',

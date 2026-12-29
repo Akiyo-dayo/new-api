@@ -111,6 +111,7 @@ func setTokenAutoGroups(c *gin.Context, token *model.Token, groups []string) boo
 		common.ApiError(c, err)
 		return false
 	}
+	userSetting := service.GetContextUserSetting(c)
 	seen := make(map[string]struct{}, len(groups))
 	for _, group := range groups {
 		if _, ok := seen[group]; ok {
@@ -118,7 +119,7 @@ func setTokenAutoGroups(c *gin.Context, token *model.Token, groups []string) boo
 			return false
 		}
 		seen[group] = struct{}{}
-		if !service.IsUserSelectableGroup(userGroup, group) {
+		if !service.IsUserSelectableGroupWithSetting(userGroup, group, userSetting) {
 			common.ApiErrorT(c, "Auto group {{group}} is unavailable or unauthorized", map[string]any{"group": group})
 			return false
 		}
@@ -183,8 +184,9 @@ func GetTokenAutoGroups(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
+	userSetting := service.GetContextUserSetting(c)
 	common.ApiSuccess(c, gin.H{
-		"groups":    service.GetUserAutoGroup(userGroup),
+		"groups":    service.GetUserAutoGroupWithSetting(userGroup, userSetting),
 		"max_count": setting.GetMaxTokenAutoGroups(),
 	})
 }
@@ -324,7 +326,7 @@ func validateTokenGroup(userId int, group string) error {
 	if err != nil {
 		return fmt.Errorf("无法确认令牌拥有者的分组：%w", err)
 	}
-	if _, ok := service.GetUserUsableGroups(user.Group)[group]; !ok {
+	if _, ok := service.GetUserUsableGroupsWithSetting(user.Group, user.GetSetting())[group]; !ok {
 		return fmt.Errorf("无权访问 %s 分组", group)
 	}
 	return nil

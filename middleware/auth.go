@@ -629,6 +629,7 @@ func TokenAuth() func(c *gin.Context) {
 		}
 
 		userCache.WriteContext(c)
+		userSetting := userCache.GetSetting()
 
 		userGroup := userCache.Group
 		tokenGroup := token.Group
@@ -640,18 +641,18 @@ func TokenAuth() func(c *gin.Context) {
 					abortWithOpenAiMessage(c, http.StatusForbidden, rangeErr.Error())
 					return
 				}
-				if len(service.GetUserGroupsInRatioRange(userGroup, ratioRange)) == 0 {
+				if len(service.GetUserGroupsInRatioRangeWithSetting(userGroup, ratioRange, userSetting)) == 0 {
 					abortWithOpenAiMessage(c, http.StatusForbidden, fmt.Sprintf("倍率区间 %s 内没有当前用户可用的分组", ratioRange))
 					return
 				}
 			} else {
 				// check common.UserUsableGroups[userGroup]
-				if _, ok := service.GetUserUsableGroups(userGroup)[tokenGroup]; !ok {
+				if _, ok := service.GetUserUsableGroupsWithSetting(userGroup, userSetting)[tokenGroup]; !ok {
 					abortWithOpenAiMessage(c, http.StatusForbidden, fmt.Sprintf("无权访问 %s 分组", tokenGroup))
 					return
 				}
-				// check group in common.GroupRatio
-				if !ratio_setting.ContainsGroupRatio(tokenGroup) {
+				// check group in common.GroupRatio or user-configured group ratio
+				if !ratio_setting.ContainsGroupRatio(tokenGroup) && !service.GroupHasConfiguredRatioWithSetting(userGroup, tokenGroup, userSetting) {
 					if tokenGroup != "auto" {
 						abortWithOpenAiMessage(c, http.StatusForbidden, fmt.Sprintf("分组 %s 已被弃用", tokenGroup))
 						return

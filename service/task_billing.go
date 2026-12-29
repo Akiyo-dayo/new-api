@@ -410,8 +410,10 @@ func RecalculateTaskQuotaByTokens(ctx context.Context, task *model.Task, totalTo
 	// (用户分组 -> 使用分组) 的二维覆盖表：两个参数传同一个值等于永远查不到覆盖价，
 	// 差额结算会退回分组名义价，与首次计费（relay/helper/price.go）对不上。
 	userGroup := ""
+	var userSetting dto.UserSetting
 	if user, err := model.GetUserById(task.UserId, false); err == nil {
 		userGroup = user.Group
+		userSetting = user.GetSetting()
 	}
 	group := task.Group
 	if group == "" {
@@ -421,14 +423,16 @@ func RecalculateTaskQuotaByTokens(ctx context.Context, task *model.Task, totalTo
 		return false
 	}
 
-	groupRatio := ratio_setting.GetGroupRatio(group)
-	userGroupRatio, hasUserGroupRatio := ratio_setting.GetGroupGroupRatio(userGroup, group)
+	if ov, ok := userSetting.BillingOverride.ResolveModelOverride(modelName, task.Properties.OriginModelName); ok {
+		switch ov.Mode {
+		case dto.UserModelOverrideFixedPrice, dto.UserModelOverrideExpr:
+			return false
+		}
+	}
 
-	var finalGroupRatio float64
-	if hasUserGroupRatio {
-		finalGroupRatio = userGroupRatio
-	} else {
-		finalGroupRatio = groupRatio
+	finalGroupRatio := GetUserGroupRatioWithSetting(userGroup, group, userSetting)
+	if ov, ok := userSetting.BillingOverride.ResolveModelOverride(modelName, task.Properties.OriginModelName); ok && ov.Mode == dto.UserModelOverrideMultiplier {
+		finalGroupRatio *= ov.Value
 	}
 
 	// 计算 OtherRatios 乘积（视频折扣、时长等）

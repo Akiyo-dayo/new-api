@@ -89,12 +89,22 @@ func Distribute() func(c *gin.Context) {
 						return
 					}
 					if playgroundRequest.Group != "" {
-						if !service.GroupInUserUsableGroups(usingGroup, playgroundRequest.Group) && playgroundRequest.Group != usingGroup {
+						userSetting := service.GetContextUserSetting(c)
+						userGroup := common.GetContextKeyString(c, constant.ContextKeyUserGroup)
+						if userGroup == "" {
+							userGroup = usingGroup
+						}
+						denied, unconfigured, detail := validatePlaygroundGroupAccess(userGroup, playgroundRequest.Group, userSetting)
+						if denied && playgroundRequest.Group != usingGroup {
 							abortWithOpenAiMessage(c, http.StatusForbidden, i18n.T(c, i18n.MsgDistributorGroupAccessDenied))
 							return
 						}
-						if !service.GroupHasConfiguredRatio(common.GetContextKeyString(c, constant.ContextKeyUserGroup), playgroundRequest.Group) {
-							abortWithOpenAiMessage(c, http.StatusForbidden, i18n.T(c, i18n.MsgAuthTokenGroupDeprecated, map[string]any{"Group": playgroundRequest.Group}))
+						if unconfigured {
+							msg := i18n.T(c, i18n.MsgAuthTokenGroupDeprecated, map[string]any{"Group": playgroundRequest.Group})
+							if strings.TrimSpace(msg) == "" {
+								msg = detail
+							}
+							abortWithOpenAiMessage(c, http.StatusForbidden, msg)
 							return
 						}
 						common.SetContextKey(c, constant.ContextKeyUsingGroup, playgroundRequest.Group)

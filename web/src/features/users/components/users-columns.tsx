@@ -26,6 +26,7 @@ import { GroupBadge } from '@/components/group-badge'
 import { LongText } from '@/components/long-text'
 import { StatusBadge } from '@/components/status-badge'
 import { TableId } from '@/components/table-id'
+import { Badge } from '@/components/ui/badge'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
   Tooltip,
@@ -42,9 +43,17 @@ import {
   USER_ROLES,
   isUserDeleted,
 } from '../constants'
+import {
+  countUserBillingOverrides,
+  formatOverrideExpiryTime,
+  getBillingOverrideExpiryStatus,
+  readUserBillingOverride,
+} from '../lib'
 import type { User } from '../types'
 import { DataTableRowActions } from './data-table-row-actions'
 import { UserQuotaCell } from './user-quota-cell'
+
+const MAX_OVERRIDE_SUMMARY_LINES = 8
 
 export function useUsersColumns(): ColumnDef<User>[] {
   const { t } = useTranslation()
@@ -199,9 +208,132 @@ export function useUsersColumns(): ColumnDef<User>[] {
         header: t('User Group'),
         cell: ({ row }) => {
           const group = row.getValue('group') as string
+          const setting = row.original.setting
+          const counts = countUserBillingOverrides(setting)
+
+          if (counts.total === 0) {
+            return (
+              <BadgeCell>
+                <GroupBadge group={group} className='font-normal' />
+              </BadgeCell>
+            )
+          }
+
+          const override = readUserBillingOverride(setting)
+          const expiryStatus = getBillingOverrideExpiryStatus(
+            override.expires_at
+          )
+          const formattedExpiry = formatOverrideExpiryTime(override.expires_at)
+          const currencyUnit =
+            currency.kind === 'tokens' ? '$' : currency.symbol
+          const summaryLines: string[] = []
+
+          for (const [groupName, ratio] of Object.entries(
+            override.group_ratios ?? {}
+          )) {
+            summaryLines.push(`${t('Group Ratio')}: ${groupName} ×${ratio}`)
+          }
+          for (const [modelName, rule] of Object.entries(
+            override.model_overrides ?? {}
+          )) {
+            if (rule.mode === 'fixed_price') {
+              summaryLines.push(
+                `${modelName}: ${t('{{currency}}{{price}}/call', {
+                  currency: currencyUnit,
+                  price: String(rule.value ?? 0),
+                })}`
+              )
+            } else if (rule.mode === 'multiplier') {
+              summaryLines.push(`${modelName}: ×${rule.value ?? 0}`)
+            } else {
+              summaryLines.push(`${modelName}: ${rule.expr ?? ''}`)
+            }
+          }
+          for (const extraGroup of override.extra_usable_groups ?? []) {
+            summaryLines.push(`${t('Extra Group')}: +${extraGroup}`)
+          }
+
+          const visibleLines = summaryLines.slice(0, MAX_OVERRIDE_SUMMARY_LINES)
+          const remainingCount = summaryLines.length - visibleLines.length
+
+          let badgeLabel = t('Billing Override · {{count}}', {
+            count: counts.total,
+          })
+          if (expiryStatus === 'expired') {
+            badgeLabel = t('Billing Override · Expired')
+          } else if (expiryStatus === 'expiring_soon') {
+            badgeLabel = t('Billing Override · {{count}} (Expiring soon)', {
+              count: counts.total,
+            })
+          }
+
           return (
-            <BadgeCell>
+            <BadgeCell className='flex-wrap gap-1'>
               <GroupBadge group={group} className='font-normal' />
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Badge
+                      variant={
+                        expiryStatus === 'expired' ? 'outline' : 'warning'
+                      }
+                      className={
+                        expiryStatus === 'expired'
+                          ? 'border-amber-500/40 bg-muted/60 text-muted-foreground cursor-help px-1.5 py-0 text-[11px] font-normal tabular-nums'
+                          : 'cursor-help px-1.5 py-0 text-[11px] font-normal tabular-nums'
+                      }
+                    />
+                  }
+                >
+                  {badgeLabel}
+                </TooltipTrigger>
+                <TooltipContent className='max-w-sm'>
+                  <div className='space-y-1 py-0.5 text-xs'>
+                    <p className='font-medium'>
+                      {t('Personal Billing & Group Overrides')} ({counts.total})
+                    </p>
+                    {expiryStatus === 'expired' && (
+                      <p className='font-medium text-amber-400'>
+                        {t(
+                          'Expired (billing has automatically reverted to default public pricing)'
+                        )}
+                        {formattedExpiry ? ` (${formattedExpiry})` : ''}
+                      </p>
+                    )}
+                    {expiryStatus !== 'expired' && formattedExpiry && (
+                      <p
+                        className={
+                          expiryStatus === 'expiring_soon'
+                            ? 'font-medium text-amber-400'
+                            : 'opacity-85'
+                        }
+                      >
+                        {t('Expires at {{time}}', { time: formattedExpiry })}
+                        {expiryStatus === 'expiring_soon'
+                          ? ` (${t('Expiring soon')})`
+                          : ''}
+                      </p>
+                    )}
+                    {override.note && (
+                      <p className='break-words opacity-90'>
+                        {t('Risk Memo')}: {override.note}
+                      </p>
+                    )}
+                    <ul className='space-y-0.5 font-mono text-[11px]'>
+                      {visibleLines.map((line) => (
+                        <li key={line} className='truncate'>
+                          {line}
+                        </li>
+                      ))}
+                    </ul>
+                    {remainingCount > 0 && (
+                      <p className='opacity-80'>
+                        {t('+{{count}} more rules', { count: remainingCount })}
+                      </p>
+                    )}
+                  </div>
+                </TooltipContent>
+              </Tooltip>
             </BadgeCell>
           )
         },
@@ -212,7 +344,7 @@ export function useUsersColumns(): ColumnDef<User>[] {
           const searchValue = String(value).toLowerCase()
           return group.includes(searchValue)
         },
-        size: 140,
+        size: 190,
         meta: { mobileOrder: 30 },
       },
       {

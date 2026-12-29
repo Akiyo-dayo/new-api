@@ -140,7 +140,7 @@ func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, 
 	}
 
 	if param.TokenGroup == "auto" {
-		autoGroups := GetRequestAutoGroups(param.Ctx, userGroup)
+		autoGroups := GetRequestAutoGroupsWithSetting(param.Ctx, userGroup, GetContextUserSetting(param.Ctx))
 		if len(autoGroups) == 0 {
 			return nil, param.TokenGroup, errors.New("auto groups is not enabled")
 		}
@@ -186,7 +186,7 @@ func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, 
 func selectRatioRangeChannel(param *RetryParam, ratioRange ratio_setting.RatioRange, userGroup string) (*model.Channel, string, error) {
 	groups, cached := ratioRangeGroupOrderFromContext(param)
 	if !cached {
-		candidates := GetUserGroupsInRatioRange(userGroup, ratioRange)
+		candidates := GetUserGroupsInRatioRangeWithSetting(userGroup, ratioRange, GetContextUserSetting(param.Ctx))
 		if len(candidates) == 0 {
 			return nil, param.TokenGroup, fmt.Errorf("倍率区间 %s 内没有当前用户可用的分组", ratioRange)
 		}
@@ -400,10 +400,11 @@ func SelectChannelForRequest(c *gin.Context, modelName string, retry *RetryParam
 		if channel == nil && err == nil {
 			groups := []string{usingGroup}
 			userGroup := common.GetContextKeyString(c, constant.ContextKeyUserGroup)
+			userSetting := GetContextUserSetting(c)
 			if usingGroup == "auto" {
-				groups = GetRequestAutoGroups(c, userGroup)
+				groups = GetRequestAutoGroupsWithSetting(c, userGroup, userSetting)
 			} else if ratioRange, isRatioRange, rangeErr := ratio_setting.ParseTokenGroupRatioRange(usingGroup); isRatioRange && rangeErr == nil {
-				candidates := GetUserGroupsInRatioRange(userGroup, ratioRange)
+				candidates := GetUserGroupsInRatioRangeWithSetting(userGroup, ratioRange, userSetting)
 				groups = make([]string, 0, len(candidates))
 				for _, candidate := range candidates {
 					groups = append(groups, candidate.Group)
@@ -563,19 +564,24 @@ func selectGroupSequence(param *RetryParam, groups []string, startIndex int, cro
 //   - (group, true, nil)   回推成功
 //   - ("", true, err)      是伪分组但回推不出真实分组，绝不能静默按 1.0 计费
 func ResolveChannelBillingGroup(usingGroup, userGroup, modelName string, channelId int, contexts ...*gin.Context) (string, bool, error) {
+	var ctx *gin.Context
+	if len(contexts) > 0 {
+		ctx = contexts[0]
+	}
+	userSetting := GetContextUserSetting(ctx)
 	candidates := make([]string, 0)
 	if ratioRange, isRatioRange, rangeErr := ratio_setting.ParseTokenGroupRatioRange(usingGroup); isRatioRange {
 		if rangeErr != nil {
 			return "", true, rangeErr
 		}
-		for _, candidate := range GetUserGroupsInRatioRange(userGroup, ratioRange) {
+		for _, candidate := range GetUserGroupsInRatioRangeWithSetting(userGroup, ratioRange, userSetting) {
 			candidates = append(candidates, candidate.Group)
 		}
 	} else if usingGroup == "auto" {
-		if len(contexts) > 0 && contexts[0] != nil {
-			candidates = GetRequestAutoGroups(contexts[0], userGroup)
+		if ctx != nil {
+			candidates = GetRequestAutoGroupsWithSetting(ctx, userGroup, userSetting)
 		} else {
-			candidates = GetUserAutoGroup(userGroup)
+			candidates = GetUserAutoGroupWithSetting(userGroup, userSetting)
 		}
 	} else {
 		return "", false, nil
@@ -608,17 +614,22 @@ func AffinityKeepsLowestAvailablePrice(usingGroup, userGroup, affinityGroup, mod
 	if !isRatioRange || rangeErr != nil {
 		return true
 	}
-	affinityRatio, ok := effectiveGroupRatio(userGroup, affinityGroup)
+	var ctx *gin.Context
+	if len(contexts) > 0 {
+		ctx = contexts[0]
+	}
+	userSetting := GetContextUserSetting(ctx)
+	affinityRatio, ok := EffectiveUserGroupRatio(userGroup, affinityGroup, userSetting)
 	if !ok {
 		// 没配倍率的分组算不出价位，也就无从证明它不比别人贵。计费时它会回落到 1.0
 		// 原价，正是这条守卫要拦的方向，所以放弃亲和交给选路（选路会把它过滤掉）。
 		return false
 	}
 	filters := []dto.ChannelFilter{{Kind: dto.FilterRequestPath, RequestPath: requestPath}}
-	if len(contexts) > 0 && contexts[0] != nil {
-		filters = GetChannelConstraints(contexts[0]).Filters
+	if ctx != nil {
+		filters = GetChannelConstraints(ctx).Filters
 	}
-	for _, candidate := range GetUserGroupsInRatioRange(userGroup, ratioRange) {
+	for _, candidate := range GetUserGroupsInRatioRangeWithSetting(userGroup, ratioRange, userSetting) {
 		if candidate.Ratio >= affinityRatio {
 			return true
 		}

@@ -94,6 +94,9 @@ func readIncomingBillingExprBody(c *gin.Context) ([]byte, error) {
 	if c == nil || c.Request == nil || !isJSONContentType(c.Request.Header.Get("Content-Type")) {
 		return nil, nil
 	}
+	if _, cached := c.Get(common.KeyBodyStorage); !cached && c.Request.Body == nil {
+		return nil, nil
+	}
 	storage, err := common.GetBodyStorage(c)
 	if err != nil {
 		return nil, err

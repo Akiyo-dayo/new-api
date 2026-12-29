@@ -47,7 +47,7 @@ func GetAvailabilityMatrix(c *gin.Context) {
 			common.ApiError(c, err)
 			return
 		}
-		allowed := service.GetUserUsableGroups(group)
+		allowed := service.GetUserUsableGroupsWithSetting(group, service.GetContextUserSetting(c))
 		cells := make([]model.AvailabilityCell, 0, len(result.Cells))
 		groups := make([]string, 0)
 		models := make([]string, 0)

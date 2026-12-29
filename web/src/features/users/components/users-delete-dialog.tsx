@@ -60,7 +60,7 @@ export function UsersDeleteDialog() {
       if (result.success) {
         toast.success(t(getUserActionMessage('delete')))
         setOpen(null)
-        triggerRefresh()
+        triggerRefresh(currentRow.id)
       } else {
         handleServerError(result, t(ERROR_MESSAGES.DELETE_FAILED))
       }

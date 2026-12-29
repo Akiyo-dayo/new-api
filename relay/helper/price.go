@@ -3,6 +3,7 @@ package helper
 import (
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
@@ -33,23 +34,40 @@ func modelPriceNotConfiguredError(c *gin.Context, modelName string, userId int) 
 	return errors.New(i18n.T(c, key, map[string]any{"Model": modelName}))
 }
 
+func syntheticFixedExpr(value float64) string {
+	return dto.SyntheticFixedBillingExpr(value)
+}
+
 // HandleGroupRatio checks for "auto_group" in the context and updates the group ratio and relayInfo.UsingGroup if present
 func HandleGroupRatio(ctx *gin.Context, relayInfo *relaycommon.RelayInfo) hosttypes.GroupRatioInfo {
 	groupRatioInfo := hosttypes.GroupRatioInfo{
 		GroupRatio:        1.0, // default ratio
 		GroupSpecialRatio: -1,
 	}
-
-	// check auto group
-	autoGroup, exists := ctx.Get("auto_group")
-	if exists {
-		logger.LogDebug(ctx, "final group: %s", autoGroup)
-		relayInfo.UsingGroup = autoGroup.(string)
+	if relayInfo == nil {
+		return groupRatioInfo
 	}
 
-	// check user group special ratio
-	userGroupRatio, ok := ratio_setting.GetGroupGroupRatio(relayInfo.UserGroup, relayInfo.UsingGroup)
-	if ok {
+	// check auto group
+	if ctx != nil {
+		autoGroup, exists := ctx.Get("auto_group")
+		if exists {
+			logger.LogDebug(ctx, "final group: %s", autoGroup)
+			relayInfo.UsingGroup = autoGroup.(string)
+		}
+	}
+
+	// Priority: 1) User personal group_ratios -> 2) GroupGroupRatio -> 3) GroupRatio
+	var personalGroupRatio float64
+	hasPersonalGroupRatio := false
+	if relayInfo.UserSetting.BillingOverride.IsEffective() && relayInfo.UserSetting.BillingOverride.GroupRatios != nil {
+		personalGroupRatio, hasPersonalGroupRatio = relayInfo.UserSetting.BillingOverride.GroupRatios[relayInfo.UsingGroup]
+	}
+	if hasPersonalGroupRatio {
+		groupRatioInfo.GroupSpecialRatio = personalGroupRatio
+		groupRatioInfo.GroupRatio = personalGroupRatio
+		groupRatioInfo.HasSpecialRatio = true
+	} else if userGroupRatio, ok := ratio_setting.GetGroupGroupRatio(relayInfo.UserGroup, relayInfo.UsingGroup); ok {
 		// user group special ratio
 		groupRatioInfo.GroupSpecialRatio = userGroupRatio
 		groupRatioInfo.GroupRatio = userGroupRatio
@@ -57,6 +75,26 @@ func HandleGroupRatio(ctx *gin.Context, relayInfo *relaycommon.RelayInfo) hostty
 	} else {
 		// normal group ratio
 		groupRatioInfo.GroupRatio = ratio_setting.GetGroupRatio(relayInfo.UsingGroup)
+	}
+
+	// Apply per-user model override adjustments to effective GroupRatio
+	if ov, ok := relayInfo.UserSetting.BillingOverride.ResolveModelOverride(relayInfo.GetBillingModelName(), relayInfo.GetOriginModelName()); ok {
+		switch ov.Mode {
+		case dto.UserModelOverrideFixedPrice:
+			groupRatioInfo.GroupRatio = 1.0
+			groupRatioInfo.GroupSpecialRatio = 1.0
+			groupRatioInfo.HasSpecialRatio = true
+		case dto.UserModelOverrideExpr:
+			if ov.IgnoreGroupRatio {
+				groupRatioInfo.GroupRatio = 1.0
+				groupRatioInfo.GroupSpecialRatio = 1.0
+				groupRatioInfo.HasSpecialRatio = true
+			}
+		case dto.UserModelOverrideMultiplier:
+			groupRatioInfo.GroupRatio *= ov.Value
+			groupRatioInfo.GroupSpecialRatio = groupRatioInfo.GroupRatio
+			groupRatioInfo.HasSpecialRatio = true
+		}
 	}
 
 	// 阶梯计费结算读的是冻结在快照里的那份分组倍率（billingexpr.ComputeTieredQuota），
@@ -72,8 +110,11 @@ func HandleGroupRatio(ctx *gin.Context, relayInfo *relaycommon.RelayInfo) hostty
 }
 
 func ModelPriceHelper(c *gin.Context, info *relaycommon.RelayInfo, promptTokens int, meta *types.TokenCountMeta) (hosttypes.PriceData, error) {
+	if meta == nil {
+		meta = &types.TokenCountMeta{}
+	}
 	if info != nil {
-		if matched := resolveBillingModelName(info.GetOriginModelName()); matched != "" && matched != info.OriginModelName {
+		if matched := resolveBillingModelNameWithSetting(info.GetOriginModelName(), info.UserSetting); matched != "" && matched != info.OriginModelName {
 			info.BillingModelName = matched
 		}
 	}
@@ -81,6 +122,21 @@ func ModelPriceHelper(c *gin.Context, info *relaycommon.RelayInfo, promptTokens 
 	modelPrice, usePrice := ratio_setting.GetModelPrice(billingModelName, false)
 
 	groupRatioInfo := HandleGroupRatio(c, info)
+
+	// Check per-user model billing override first
+	if info != nil {
+		if ov, ok := info.UserSetting.BillingOverride.ResolveModelOverride(billingModelName, info.GetOriginModelName()); ok {
+			switch ov.Mode {
+			case dto.UserModelOverrideFixedPrice:
+				return modelPriceHelperTieredWithExpr(c, info, billingModelName, syntheticFixedExpr(ov.Value), promptTokens, groupRatioInfo)
+			case dto.UserModelOverrideExpr:
+				return modelPriceHelperTieredWithExpr(c, info, billingModelName, ov.Expr, promptTokens, groupRatioInfo)
+			case dto.UserModelOverrideMultiplier:
+				// groupRatioInfo.GroupRatio was already scaled by ov.Value in HandleGroupRatio;
+				// fall through to standard global tiered_expr / ModelPrice / ModelRatio billing.
+			}
+		}
+	}
 
 	// Check if this model uses tiered_expr billing
 	if billing_setting.GetBillingMode(billingModelName) == billing_setting.BillingModeTieredExpr {
@@ -218,29 +274,105 @@ func ModelPriceHelper(c *gin.Context, info *relaycommon.RelayInfo, promptTokens 
 	return priceData, nil
 }
 
+func evalPerCallBillingOverrideExpr(c *gin.Context, info *relaycommon.RelayInfo, billingModelName string, exprStr string) (float64, error) {
+	if strings.TrimSpace(exprStr) == "" {
+		return 0, fmt.Errorf("model %s has an empty billing override expression", billingModelName)
+	}
+	exprHash := billingexpr.ExprHashString(exprStr)
+	if _, err := billingexpr.CompileFromCacheByHash(exprStr, exprHash); err != nil {
+		return 0, err
+	}
+	usedVars := billingexpr.UsedVarsByHash(exprStr, exprHash)
+	if usedVars["u"] {
+		return 0, errors.New(i18n.T(c, i18n.MsgRelayTaskUsagePriceUnsupported, map[string]any{"Model": billingModelName}))
+	}
+	if billingexpr.UsesChatQuantities(exprStr) {
+		return 0, fmt.Errorf("model %s billing override expression uses token or image_count quantities and cannot price per-call or task requests", billingModelName)
+	}
+
+	requestInput, err := ResolveIncomingBillingExprRequestInput(c, info, usedVars["param"])
+	if err != nil {
+		return 0, err
+	}
+	if usedVars["param"] && len(requestInput.Body) == 0 && c != nil {
+		if taskReq, exists := c.Get("task_request"); exists && taskReq != nil {
+			if raw, ok := taskReq.([]byte); ok {
+				requestInput.Body = raw
+			} else if encoded, marshalErr := common.Marshal(taskReq); marshalErr == nil {
+				requestInput.Body = encoded
+			}
+		}
+	}
+	if exprUsesNAIFacts(exprStr) {
+		requestInput, err = withNAIFacts(c, requestInput)
+		if err != nil {
+			return 0, err
+		}
+	}
+
+	rawCost, _, err := billingexpr.RunExprByHashWithRequest(exprStr, exprHash, billingexpr.TokenParams{}, requestInput)
+	if err != nil {
+		return 0, fmt.Errorf("model %s billing override expr run failed: %w", billingModelName, err)
+	}
+	if rawCost < 0 || math.IsNaN(rawCost) || math.IsInf(rawCost, 0) {
+		return 0, fmt.Errorf("model %s billing override expr returned invalid cost: %v", billingModelName, rawCost)
+	}
+	return rawCost / 1_000_000, nil
+}
+
 // ModelPriceHelperPerCall 按次/按量计费的 PriceHelper (MJ、Task)
 func ModelPriceHelperPerCall(c *gin.Context, info *relaycommon.RelayInfo) (hosttypes.PriceData, error) {
 	groupRatioInfo := HandleGroupRatio(c, info)
 
-	modelPrice, success := ratio_setting.GetModelPrice(info.OriginModelName, true)
-	usePrice := success
+	var modelPrice float64
+	var usePrice bool
 	var modelRatio float64
+	isUserDirectPriceOverride := false
 
-	if !success {
-		defaultPrice, ok := ratio_setting.GetDefaultModelPriceMap()[info.OriginModelName]
-		if ok {
-			modelPrice = defaultPrice
-			usePrice = true
-		} else {
-			var ratioSuccess bool
-			var matchName string
-			modelRatio, ratioSuccess, matchName = ratio_setting.GetModelRatio(info.OriginModelName)
-			acceptUnsetRatio := false
-			if info.UserSetting.AcceptUnsetRatioModel {
-				acceptUnsetRatio = true
-			}
-			if !ratioSuccess && !acceptUnsetRatio {
-				return hosttypes.PriceData{}, modelPriceNotConfiguredError(c, matchName, info.UserId)
+	var ov dto.UserModelBillingOverride
+	var hasOverride bool
+	if info != nil {
+		ov, hasOverride = info.UserSetting.BillingOverride.ResolveModelOverride(info.GetBillingModelName(), info.GetOriginModelName())
+	}
+	if hasOverride && ov.Mode == dto.UserModelOverrideFixedPrice {
+		modelPrice = ov.Value
+		usePrice = true
+		isUserDirectPriceOverride = true
+		groupRatioInfo.GroupRatio = 1.0
+		groupRatioInfo.GroupSpecialRatio = 1.0
+		groupRatioInfo.HasSpecialRatio = true
+	} else if hasOverride && ov.Mode == dto.UserModelOverrideExpr {
+		billingModelName := ""
+		if info != nil {
+			billingModelName = info.GetBillingModelName()
+		}
+		exprPrice, err := evalPerCallBillingOverrideExpr(c, info, billingModelName, ov.Expr)
+		if err != nil {
+			return hosttypes.PriceData{}, err
+		}
+		modelPrice = exprPrice
+		usePrice = true
+		isUserDirectPriceOverride = true
+	} else {
+		var success bool
+		modelPrice, success = ratio_setting.GetModelPrice(info.OriginModelName, true)
+		usePrice = success
+		if !success {
+			defaultPrice, ok := ratio_setting.GetDefaultModelPriceMap()[info.OriginModelName]
+			if ok {
+				modelPrice = defaultPrice
+				usePrice = true
+			} else {
+				var ratioSuccess bool
+				var matchName string
+				modelRatio, ratioSuccess, matchName = ratio_setting.GetModelRatio(info.OriginModelName)
+				acceptUnsetRatio := false
+				if info.UserSetting.AcceptUnsetRatioModel {
+					acceptUnsetRatio = true
+				}
+				if !ratioSuccess && !acceptUnsetRatio {
+					return hosttypes.PriceData{}, modelPriceNotConfiguredError(c, matchName, info.UserId)
+				}
 			}
 		}
 	}
@@ -250,7 +382,12 @@ func ModelPriceHelperPerCall(c *gin.Context, info *relaycommon.RelayInfo) (hostt
 
 	if usePrice {
 		var err error
-		quota, err = common.QuotaFromFloatStrict(modelPrice * common.QuotaPerUnit * groupRatioInfo.GroupRatio)
+		rawQuota := modelPrice * common.QuotaPerUnit * groupRatioInfo.GroupRatio
+		if isUserDirectPriceOverride {
+			quota, err = billingexpr.QuotaRoundStrict(rawQuota)
+		} else {
+			quota, err = common.QuotaFromFloatStrict(rawQuota)
+		}
 		if err != nil {
 			return hosttypes.PriceData{}, err
 		}
@@ -288,6 +425,18 @@ func ModelPriceHelperPerCall(c *gin.Context, info *relaycommon.RelayInfo) (hostt
 }
 
 func HasModelBillingConfig(modelName string) bool {
+	return HasModelBillingConfigWithSetting(modelName, dto.UserSetting{})
+}
+
+func HasModelBillingConfigWithSetting(modelName string, userSetting dto.UserSetting) bool {
+	if ov, ok := userSetting.BillingOverride.ResolveModelOverride(modelName, ""); ok {
+		switch ov.Mode {
+		case dto.UserModelOverrideFixedPrice:
+			return true
+		case dto.UserModelOverrideExpr:
+			return strings.TrimSpace(ov.Expr) != ""
+		}
+	}
 	if _, ok := ratio_setting.GetModelPrice(modelName, false); ok {
 		return true
 	}
@@ -305,7 +454,19 @@ func HasModelBillingConfig(modelName string) bool {
 // tiered billing-mode entry after a single wildcard normalization. Self-use
 // fallback does not count as a configured ratio.
 func HasPriceOrRatioEntry(name string) bool {
+	return HasPriceOrRatioEntryWithSetting(name, dto.UserSetting{})
+}
+
+func HasPriceOrRatioEntryWithSetting(name string, userSetting dto.UserSetting) bool {
 	formatted := ratio_setting.FormatMatchingModelName(name)
+	if ov, ok := userSetting.BillingOverride.ResolveModelOverride(formatted, name); ok {
+		switch ov.Mode {
+		case dto.UserModelOverrideFixedPrice:
+			return true
+		case dto.UserModelOverrideExpr:
+			return strings.TrimSpace(ov.Expr) != ""
+		}
+	}
 	if _, ok := ratio_setting.GetModelPrice(formatted, false); ok {
 		return true
 	}
@@ -316,6 +477,10 @@ func HasPriceOrRatioEntry(name string) bool {
 }
 
 func resolveBillingModelName(origin string) string {
+	return resolveBillingModelNameWithSetting(origin, dto.UserSetting{})
+}
+
+func resolveBillingModelNameWithSetting(origin string, userSetting dto.UserSetting) string {
 	var candidates []string
 	if !reasoning.ParseModelModifiers(origin).HasModifiers() {
 		candidates = append(candidates, origin)
@@ -339,7 +504,7 @@ func resolveBillingModelName(origin string) string {
 			continue
 		}
 		seen[name] = struct{}{}
-		if HasPriceOrRatioEntry(name) {
+		if HasPriceOrRatioEntryWithSetting(name, userSetting) {
 			matched = name
 			break
 		}
@@ -355,6 +520,10 @@ func modelPriceHelperTiered(c *gin.Context, info *relaycommon.RelayInfo, billing
 	if !ok {
 		return hosttypes.PriceData{}, fmt.Errorf("model %s is configured as tiered_expr but has no billing expression", billingModelName)
 	}
+	return modelPriceHelperTieredWithExpr(c, info, billingModelName, exprStr, promptTokens, groupRatioInfo)
+}
+
+func modelPriceHelperTieredWithExpr(c *gin.Context, info *relaycommon.RelayInfo, billingModelName string, exprStr string, promptTokens int, groupRatioInfo hosttypes.GroupRatioInfo) (hosttypes.PriceData, error) {
 	exprHash := billingexpr.ExprHashString(exprStr)
 	usedVars := billingexpr.UsedVarsByHash(exprStr, exprHash)
 	if usedVars["u"] {
@@ -429,9 +598,12 @@ func modelPriceHelperTiered(c *gin.Context, info *relaycommon.RelayInfo, billing
 		return hosttypes.PriceData{}, err
 	}
 
+	unconditionalZeroFixed := trace.BillingUnit == billingexpr.BillingUnitRequest &&
+		quotaBeforeGroup == 0 &&
+		billingexpr.IsAlwaysZeroFixedPricingByHash(exprStr, exprHash)
 	freeModel := false
 	if !operation_setting.GetQuotaSetting().EnableFreeModelPreConsume {
-		if groupRatioInfo.GroupRatio == 0 {
+		if groupRatioInfo.GroupRatio == 0 || unconditionalZeroFixed {
 			preConsumedQuota = 0
 			freeModel = true
 		}

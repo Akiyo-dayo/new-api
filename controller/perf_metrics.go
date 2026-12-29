@@ -16,11 +16,12 @@ import (
 
 func usablePerfMetricGroups(c *gin.Context) []string {
 	userGroup := common.GetContextKeyString(c, constant.ContextKeyUserGroup)
-	usableGroups := service.GetUserUsableGroups(userGroup)
+	userSetting := service.GetContextUserSetting(c)
+	usableGroups := service.GetUserUsableGroupsWithSetting(userGroup, userSetting)
 	// A non-nil empty list restricts the metrics query to zero groups.
 	groups := make([]string, 0, len(usableGroups))
 	for group := range usableGroups {
-		if group == "auto" || ratio_setting.ContainsGroupRatio(group) {
+		if group == "auto" || ratio_setting.ContainsGroupRatio(group) || service.GroupHasConfiguredRatioWithSetting(userGroup, group, userSetting) {
 			groups = append(groups, group)
 		}
 	}

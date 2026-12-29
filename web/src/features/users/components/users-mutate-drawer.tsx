@@ -94,10 +94,12 @@ import {
   userFormSchema,
   type UserFormValues,
   USER_FORM_DEFAULT_VALUES,
+  readUserBillingOverride,
   transformFormDataToPayload,
   transformUserToFormDefaults,
 } from '../lib'
 import type { User } from '../types'
+import { UserBillingOverrideEditor } from './user-billing-override-editor'
 import { UserQuotaDialog } from './user-quota-dialog'
 import { useUsers } from './users-provider'
 
@@ -118,9 +120,23 @@ export function UsersMutateDrawer({
   const currentUser = useAuthStore((s) => s.auth.user)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [quotaDialogOpen, setQuotaDialogOpen] = useState(false)
+  const [loadedUser, setLoadedUser] = useState<User | null>(null)
+  const [loadedUserId, setLoadedUserId] = useState<number | null>(null)
+  const [loadFailedUserId, setLoadFailedUserId] = useState<number | null>(null)
+  const [hasPendingOverrideDraft, setHasPendingOverrideDraft] = useState(false)
+  const [expandOverrideSignal, setExpandOverrideSignal] = useState(0)
   // Matrix as loaded from the server; an unchanged matrix is not resubmitted so
   // routine edits of an administrator do not require step-up verification.
   const loadedPermissions = useRef<AdminPermissionMatrix | undefined>(undefined)
+
+  const loadFailed =
+    open && isUpdate && !!currentRow && loadFailedUserId === currentRow.id
+  const isLoadingUser =
+    open &&
+    isUpdate &&
+    !!currentRow &&
+    loadedUserId !== currentRow.id &&
+    loadFailedUserId !== currentRow.id
 
   // Fetch groups
   const { data: groupsData } = useQuery({
@@ -145,21 +161,60 @@ export function UsersMutateDrawer({
 
   // Load existing data when updating
   useEffect(() => {
-    if (open && isUpdate && currentRow) {
+    let cancelled = false
+
+    if (!open) {
+      loadedPermissions.current = undefined
+      setLoadedUser(null)
+      setLoadedUserId(null)
+      setLoadFailedUserId(null)
+      setHasPendingOverrideDraft(false)
+      setExpandOverrideSignal(0)
+      form.reset(USER_FORM_DEFAULT_VALUES)
+      return
+    }
+
+    if (isUpdate && currentRow) {
+      loadedPermissions.current = currentRow.admin_permissions
+      setLoadedUser(null)
+      setLoadedUserId(null)
+      setLoadFailedUserId(null)
+      setHasPendingOverrideDraft(false)
+      setExpandOverrideSignal(0)
+      form.reset(transformUserToFormDefaults(currentRow))
+
       // For update, fetch fresh data
       getUser(currentRow.id)
         .then((result) => {
+          if (cancelled) return
           if (result.success && result.data) {
             loadedPermissions.current = result.data.admin_permissions
+            setLoadedUser(result.data)
             form.reset(transformUserToFormDefaults(result.data))
+            setLoadedUserId(currentRow.id)
           } else {
+            setLoadFailedUserId(currentRow.id)
             handleServerError(result, t('Failed to load'))
           }
         })
-        .catch((error) => handleServerError(error, t('Failed to load')))
-    } else if (open && !isUpdate) {
+        .catch((error) => {
+          if (cancelled) return
+          setLoadFailedUserId(currentRow.id)
+          handleServerError(error, t('Failed to load'))
+        })
+    } else {
       // For create, reset to defaults
+      loadedPermissions.current = undefined
+      setLoadedUser(null)
+      setLoadedUserId(null)
+      setLoadFailedUserId(null)
+      setHasPendingOverrideDraft(false)
+      setExpandOverrideSignal(0)
       form.reset(USER_FORM_DEFAULT_VALUES)
+    }
+
+    return () => {
+      cancelled = true
     }
   }, [open, isUpdate, currentRow, form, t])
 
@@ -167,12 +222,31 @@ export function UsersMutateDrawer({
   const currencyLabel = getCurrencyLabel()
   const tokensOnly = currencyMeta.kind === 'tokens'
 
+  const displayUser =
+    loadedUser && currentRow && loadedUser.id === currentRow.id
+      ? loadedUser
+      : currentRow
   const currentQuotaRaw = form.watch('quota_dollars') || 0
   const selectedRole = form.watch('role')
   const canEditAdminPermissions = currentUser?.role === ROLE.SUPER_ADMIN
-  const targetIsAdmin = (selectedRole ?? currentRow?.role ?? 0) >= ROLE.ADMIN
+  const targetIsAdmin =
+    (selectedRole ?? displayUser?.role ?? 0) >= ROLE.ADMIN
 
   const onSubmit = async (data: UserFormValues) => {
+    if (isUpdate && (isLoadingUser || loadFailed)) {
+      return
+    }
+    if (isUpdate && hasPendingOverrideDraft) {
+      setExpandOverrideSignal((prev) => prev + 1)
+      form.setError('billing_override', {
+        type: 'manual',
+        message: t(
+          'Please apply or clear pending billing override drafts before saving.'
+        ),
+      })
+      return
+    }
+
     if (!isUpdate || data.password) {
       if (!accountPasswordSchema.safeParse(data.password ?? '').success) {
         form.setError('password', {
@@ -245,8 +319,15 @@ export function UsersMutateDrawer({
             ? t(SUCCESS_MESSAGES.USER_UPDATED)
             : t(SUCCESS_MESSAGES.USER_CREATED)
         )
+        loadedPermissions.current = undefined
+        setLoadedUser(null)
+        setLoadedUserId(null)
+        setLoadFailedUserId(null)
+        setHasPendingOverrideDraft(false)
+        setExpandOverrideSignal(0)
+        form.reset(USER_FORM_DEFAULT_VALUES)
         onOpenChange(false)
-        triggerRefresh()
+        triggerRefresh(currentRow?.id)
       } else {
         handleServerError(result, t(ERROR_MESSAGES.CREATE_FAILED))
       }
@@ -266,9 +347,10 @@ export function UsersMutateDrawer({
       const result = requireServerSuccess(await getUser(currentRow.id))
       if (result.success && result.data) {
         loadedPermissions.current = result.data.admin_permissions
+        setLoadedUser(result.data)
         form.reset(transformUserToFormDefaults(result.data))
       }
-      triggerRefresh()
+      triggerRefresh(currentRow.id)
     } catch (error) {
       handleServerError(error, t('Failed to load'))
     }
@@ -281,7 +363,13 @@ export function UsersMutateDrawer({
         onOpenChange={(v) => {
           onOpenChange(v)
           if (!v) {
-            form.reset()
+            loadedPermissions.current = undefined
+            setLoadedUser(null)
+            setLoadedUserId(null)
+            setLoadFailedUserId(null)
+            setHasPendingOverrideDraft(false)
+            setExpandOverrideSignal(0)
+            form.reset(USER_FORM_DEFAULT_VALUES)
           }
         }}
       >
@@ -516,6 +604,36 @@ export function UsersMutateDrawer({
 
                   <FormField
                     control={form.control}
+                    name='billing_override'
+                    render={({ field }) => {
+                      const effectiveValue =
+                        currentRow && loadedUserId !== currentRow.id
+                          ? readUserBillingOverride(currentRow.setting)
+                          : field.value
+                      return (
+                        <FormItem>
+                          <UserBillingOverrideEditor
+                            key={`${currentRow?.id ?? 'create'}-${loadedUserId === currentRow?.id ? 'loaded' : 'loading'}`}
+                            value={effectiveValue}
+                            onChange={field.onChange}
+                            groups={groups}
+                            userId={currentRow?.id}
+                            forceExpandSignal={expandOverrideSignal}
+                            onDirtyDraftChange={(dirty) => {
+                              setHasPendingOverrideDraft(dirty)
+                              if (!dirty) {
+                                form.clearErrors('billing_override')
+                              }
+                            }}
+                          />
+                          <FormMessage />
+                        </FormItem>
+                      )
+                    }}
+                  />
+
+                  <FormField
+                    control={form.control}
                     name='remark'
                     render={({ field }) => (
                       <FormItem>
@@ -606,7 +724,7 @@ export function UsersMutateDrawer({
                         </Label>
                         <Input
                           value={
-                            (currentRow?.[key as keyof User] as string) || '-'
+                            (displayUser?.[key as keyof User] as string) || '-'
                           }
                           disabled
                           className='mt-1'
@@ -622,7 +740,11 @@ export function UsersMutateDrawer({
             <SheetClose render={<Button variant='outline' />}>
               {t('Close')}
             </SheetClose>
-            <Button form='user-form' type='submit' disabled={isSubmitting}>
+            <Button
+              form='user-form'
+              type='submit'
+              disabled={isSubmitting || isLoadingUser || loadFailed}
+            >
               {isSubmitting ? t('Saving...') : t('Save changes')}
             </Button>
           </SheetFooter>

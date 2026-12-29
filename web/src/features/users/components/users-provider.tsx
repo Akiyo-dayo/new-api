@@ -16,6 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { useQueryClient } from '@tanstack/react-query'
 import React, { useCallback, useMemo, useState } from 'react'
 
 import {
@@ -32,7 +33,7 @@ type UsersContextType = {
   currentRow: User | null
   setCurrentRow: React.Dispatch<React.SetStateAction<User | null>>
   refreshTrigger: number
-  triggerRefresh: () => void
+  triggerRefresh: (userId?: number) => void
   /** Step-up ceremony shared by every risky user-management action. */
   requestVerification: ReturnType<
     typeof useSecureVerification
@@ -44,6 +45,7 @@ type UsersContextType = {
 const UsersContext = React.createContext<UsersContextType | null>(null)
 
 export function UsersProvider({ children }: { children: React.ReactNode }) {
+  const queryClient = useQueryClient()
   const [open, setOpen] = useDialogState<UsersDialogType>(null)
   const [currentRow, setCurrentRow] = useState<User | null>(null)
   const [refreshTrigger, setRefreshTrigger] = useState(0)
@@ -54,8 +56,18 @@ export function UsersProvider({ children }: { children: React.ReactNode }) {
   const verificationActive = verification.isActive
 
   const triggerRefresh = useCallback(
-    () => setRefreshTrigger((prev) => prev + 1),
-    []
+    (userId?: number) => {
+      setRefreshTrigger((prev) => prev + 1)
+      void queryClient.invalidateQueries({ queryKey: ['users'] })
+      void queryClient.invalidateQueries({
+        queryKey: ['users', 'special-pricing-overview'],
+      })
+      void queryClient.invalidateQueries({
+        queryKey: typeof userId === 'number' ? ['user', userId] : ['user'],
+      })
+      void queryClient.invalidateQueries({ queryKey: ['groups'] })
+    },
+    [queryClient]
   )
 
   const value = useMemo(

@@ -31,6 +31,7 @@ import type {
   UserFormData,
   ManageUserAction,
   ManageUserQuotaPayload,
+  SpecialPricingOverviewData,
   ApiResponse,
 } from './types'
 
@@ -54,13 +55,20 @@ function securityProofConfig(proofToken?: string): AxiosRequestConfig {
 export async function getUsers(
   params: GetUsersParams = {}
 ): Promise<GetUsersResponse> {
-  const { p = 1, page_size = 10, sort_by, sort_order } = params
+  const {
+    p = 1,
+    page_size = 10,
+    sort_by,
+    sort_order,
+    has_billing_override,
+  } = params
   const res = await api.get('/api/user/', {
     params: {
       p,
       page_size,
       sort_by,
       sort_order,
+      ...(has_billing_override ? { has_billing_override: 'true' } : {}),
     },
   })
   return res.data
@@ -81,12 +89,14 @@ export async function searchUsers(
     page_size = 10,
     sort_by,
     sort_order,
+    has_billing_override,
   } = params
   const queryParams = new URLSearchParams()
   queryParams.set('keyword', keyword)
   queryParams.set('group', group)
   if (role) queryParams.set('role', role)
   if (status) queryParams.set('status', status)
+  if (has_billing_override) queryParams.set('has_billing_override', 'true')
   queryParams.set('p', String(p))
   queryParams.set('page_size', String(page_size))
   if (sort_by) queryParams.set('sort_by', sort_by)
@@ -100,6 +110,21 @@ export async function searchUsers(
  */
 export async function getUser(id: number): Promise<ApiResponse<User>> {
   const res = await api.get(`/api/user/${id}`)
+  return res.data
+}
+
+/**
+ * Fetch unified special pricing & special group risk ledger overview (admin)
+ */
+export const SPECIAL_PRICING_OVERVIEW_QUERY_KEY = [
+  'users',
+  'special-pricing-overview',
+] as const
+
+export async function getSpecialPricingOverview(): Promise<
+  ApiResponse<SpecialPricingOverviewData>
+> {
+  const res = await api.get('/api/user/special_pricing_overview')
   return res.data
 }
 
@@ -207,6 +232,54 @@ export async function resetUserTwoFA(
 export async function getGroups(): Promise<ApiResponse<string[]>> {
   const res = await api.get('/api/group/')
   return res.data
+}
+
+/**
+ * Fetch available model names for user billing overrides from
+ * `/api/channel/models_enabled`, falling back to `/api/pricing`.
+ */
+export async function getAvailableOverrideModels(): Promise<string[]> {
+  try {
+    const res = await api.get('/api/channel/models_enabled')
+    const list: unknown = res.data?.data
+    if (res.data?.success && Array.isArray(list) && list.length > 0) {
+      const models = [
+        ...new Set(
+          list
+            .filter((item): item is string => typeof item === 'string')
+            .map((item) => item.trim())
+            .filter(Boolean)
+        ),
+      ]
+      if (models.length > 0) return models
+    }
+  } catch {
+    // Fall back to /api/pricing below.
+  }
+
+  try {
+    const pricingRes = await api.get('/api/pricing')
+    const items: unknown = pricingRes.data?.data
+    if (Array.isArray(items)) {
+      return [
+        ...new Set(
+          items
+            .map((entry) =>
+              typeof entry === 'object' && entry !== null
+                ? (entry as { model_name?: unknown }).model_name
+                : undefined
+            )
+            .filter((name): name is string => typeof name === 'string')
+            .map((name) => name.trim())
+            .filter(Boolean)
+        ),
+      ]
+    }
+  } catch {
+    // Ignore errors; custom model names can still be entered directly.
+  }
+
+  return []
 }
 
 /**
