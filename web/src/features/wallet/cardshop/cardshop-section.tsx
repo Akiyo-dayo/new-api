@@ -1,5 +1,5 @@
 import { AlertCircle, Zap } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -9,7 +9,7 @@ import { cn } from '@/lib/utils'
 
 import { api, goodsPrice, goodsStockText, type Goods } from './api'
 import { PurchaseDialog } from './cardshop-purchase-dialog'
-import { SITE } from './config'
+import { resolveShopToken, SITE } from './config'
 
 /** 从商品名中提取学分数量，如「星炬学院 10学分」→ 10 */
 function creditAmount(g: Goods): string | null {
@@ -21,28 +21,39 @@ function creditAmount(g: Goods): string | null {
  * 内嵌卡网商店：在 wallet 充值卡片中直接购买兑换码
  * 样式与官方预设金额按钮（preset amounts）保持一致
  */
-export function CardShopSection() {
+export function CardShopSection({ topupLink }: { topupLink?: string }) {
   const [goods, setGoods] = useState<Goods[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [selected, setSelected] = useState<Goods | null>(null)
+  const reqSeqRef = useRef(0)
+
+  const shopToken = resolveShopToken(topupLink)
 
   const load = useCallback(async () => {
+    const seq = ++reqSeqRef.current
     setLoading(true)
     setError('')
     try {
-      const cats = (await api.categoryList()).filter((c) => c.id !== 0)
-      const data = await api.goodsList(cats.length > 0 ? cats[0].id : 0)
+      const cats = (await api.categoryList(shopToken)).filter((c) => c.id !== 0)
+      const data = await api.goodsList(cats.length > 0 ? cats[0].id : 0, 1, shopToken)
+      if (seq !== reqSeqRef.current) return
       setGoods(data.list || [])
     } catch (e) {
+      if (seq !== reqSeqRef.current) return
       setError(e instanceof Error ? e.message : '商品加载失败')
     } finally {
-      setLoading(false)
+      if (seq === reqSeqRef.current) {
+        setLoading(false)
+      }
     }
-  }, [])
+  }, [shopToken])
 
   useEffect(() => {
     load()
+    return () => {
+      reqSeqRef.current += 1
+    }
   }, [load])
 
   if (loading) {

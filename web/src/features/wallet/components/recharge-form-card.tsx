@@ -517,7 +517,7 @@ export function RechargeFormCard({
       {/* Card Shop Section (buy redemption codes in-site) */}
       {redemptionEnabled && (
         <div className='space-y-2.5 border-t pt-4 sm:space-y-3 sm:pt-6'>
-          <CardShopSection />
+          <CardShopSection topupLink={topupLink} />
         </div>
       )}
 

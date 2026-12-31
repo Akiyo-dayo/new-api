@@ -1,5 +1,6 @@
 // 鲸商城PRO（catfk）店铺开放接口客户端
-// 全部接口逆向自卡网官方前端，浏览器直连（平台已开放 CORS）
+// 无状态商店/支付接口优先浏览器直连（平台已开放 CORS），网络或上游异常时自动回退同源代理 /fk-api；
+// 验证码与查单接口因依赖同源 PHP 会话 Cookie，固定走同源代理 /fk-api。
 import { SITE } from './config'
 import { md5 } from './md5'
 
@@ -98,30 +99,142 @@ export interface CaptchaStart {
   ip: string
 }
 
+interface PostOptions {
+  /** 优先浏览器直连 https://catfk.com/shopApi，失败自动回退同源 /fk-api */
+  preferDirect?: boolean
+  /** 仅用于幂等只读接口：允许在 502/503/504、网络异常或非 JSON 挑战页时自动回退并短退避重试一次 */
+  retryable?: boolean
+  /** 代理端彻底 502/503/504 或网络失败时，是否允许回退直连（用于无需强绑定 Cookie 的只读查单详情） */
+  fallbackDirect?: boolean
+}
+
+type FetchOutcome<T> =
+  | { ok: true; data: ApiResp<T> }
+  | { ok: false; kind: 'network' | 'http' | 'parse'; status?: number }
+
+const TRANSIENT_HTTP_STATUS = new Set([502, 503, 504])
+const DIRECT_TIMEOUT_MS = 10_000
+const PROXY_TIMEOUT_MS = 15_000
+const RETRY_DELAY_MS = 400
+
 /** 把接口返回的卡网绝对地址改写为同源代理路径（验证码图片/校验地址都需走代理带 Cookie） */
 export function proxify(url: string): string {
   if (url.startsWith(SITE.directApiBase)) return SITE.apiBase + url.slice(SITE.directApiBase.length)
   return url
 }
 
-async function post<T>(path: string, body: unknown): Promise<ApiResp<T>> {
-  const url = path.startsWith('http')
-    ? proxify(path)
-    : path.startsWith(SITE.apiBase)
-      ? path
-      : SITE.apiBase + path
+function toProxyUrl(path: string): string {
+  if (path.startsWith('http')) return proxify(path)
+  if (path.startsWith(SITE.apiBase)) return path
+  return SITE.apiBase + path
+}
+
+function toDirectUrl(path: string): string | null {
+  if (path.startsWith(SITE.directApiBase)) return path
+  if (path.startsWith('http')) return null
+  if (path.startsWith(SITE.apiBase)) return SITE.directApiBase + path.slice(SITE.apiBase.length)
+  return SITE.directApiBase + path
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+async function fetchJsonOnce<T>(
+  url: string,
+  body: unknown,
+  isDirect: boolean,
+  timeoutMs: number
+): Promise<FetchOutcome<T>> {
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : undefined
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : undefined
   let res: Response
   try {
     res = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
+      ...(isDirect ? { credentials: 'omit' as const } : {}),
+      ...(controller ? { signal: controller.signal } : {}),
     })
   } catch {
-    throw new Error('无法连接商店服务，请稍后重试')
+    return { ok: false, kind: 'network' }
+  } finally {
+    if (timer !== undefined) clearTimeout(timer)
   }
-  if (!res.ok) throw new Error(`服务响应异常（HTTP ${res.status}），请稍后重试`)
-  return (await res.json()) as ApiResp<T>
+
+  if (!res.ok) {
+    return { ok: false, kind: 'http', status: res.status }
+  }
+
+  try {
+    const text = await res.text()
+    const parsed = JSON.parse(text) as ApiResp<T>
+    if (!parsed || typeof parsed !== 'object' || typeof parsed.code !== 'number') {
+      return { ok: false, kind: 'parse' }
+    }
+    return { ok: true, data: parsed }
+  } catch {
+    return { ok: false, kind: 'parse' }
+  }
+}
+
+function formatFailure(outcome: Exclude<FetchOutcome<unknown>, { ok: true }>): Error {
+  if (outcome.kind === 'http' && outcome.status !== undefined) {
+    return new Error(`服务响应异常（HTTP ${outcome.status}），请稍后重试`)
+  }
+  if (outcome.kind === 'parse') {
+    return new Error('服务返回格式异常，请稍后重试')
+  }
+  return new Error('无法连接商店服务，请稍后重试')
+}
+
+async function post<T>(path: string, body: unknown, opts: PostOptions = {}): Promise<ApiResp<T>> {
+  const { preferDirect = false, retryable = false, fallbackDirect = false } = opts
+  const proxyUrl = toProxyUrl(path)
+  const directUrl = toDirectUrl(path)
+
+  if (preferDirect && directUrl) {
+    const directRes = await fetchJsonOnce<T>(directUrl, body, true, DIRECT_TIMEOUT_MS)
+    if (directRes.ok) return directRes.data
+
+    // 非幂等接口（如 Pay/order）仅在请求未到达上游（网络/CORS/超时）时回退代理，避免重复下单
+    const canFallbackToProxy = retryable
+      ? directRes.kind === 'network' ||
+        directRes.kind === 'parse' ||
+        (directRes.kind === 'http' &&
+          directRes.status !== undefined &&
+          TRANSIENT_HTTP_STATUS.has(directRes.status))
+      : directRes.kind === 'network'
+
+    if (!canFallbackToProxy) {
+      throw formatFailure(directRes)
+    }
+  }
+
+  let proxyRes = await fetchJsonOnce<T>(proxyUrl, body, false, PROXY_TIMEOUT_MS)
+  if (proxyRes.ok) return proxyRes.data
+
+  const shouldRetryProxy =
+    retryable &&
+    (proxyRes.kind === 'network' ||
+      proxyRes.kind === 'parse' ||
+      (proxyRes.kind === 'http' &&
+        proxyRes.status !== undefined &&
+        TRANSIENT_HTTP_STATUS.has(proxyRes.status)))
+
+  if (shouldRetryProxy) {
+    await sleep(RETRY_DELAY_MS)
+    proxyRes = await fetchJsonOnce<T>(proxyUrl, body, false, PROXY_TIMEOUT_MS)
+    if (proxyRes.ok) return proxyRes.data
+  }
+
+  if (!preferDirect && fallbackDirect && directUrl && shouldRetryProxy) {
+    const directRes = await fetchJsonOnce<T>(directUrl, body, true, DIRECT_TIMEOUT_MS)
+    if (directRes.ok) return directRes.data
+  }
+
+  throw formatFailure(proxyRes)
 }
 
 function unwrap<T>(resp: ApiResp<T>): T {
@@ -130,33 +243,45 @@ function unwrap<T>(resp: ApiResp<T>): T {
 }
 
 export const api = {
-  shopInfo: () =>
-    post<ShopInfo>('/Shop/info', { token: SITE.shopToken }).then(unwrap),
+  shopInfo: (shopToken: string = SITE.shopToken) =>
+    post<ShopInfo>('/Shop/info', { token: shopToken }, { preferDirect: true, retryable: true }).then(unwrap),
 
-  categoryList: () =>
-    post<Category[]>('/Shop/categoryList', {
-      token: SITE.shopToken,
-      goods_type: 'card',
-    }).then(unwrap),
+  categoryList: (shopToken: string = SITE.shopToken) =>
+    post<Category[]>(
+      '/Shop/categoryList',
+      {
+        token: shopToken,
+        goods_type: 'card',
+      },
+      { preferDirect: true, retryable: true }
+    ).then(unwrap),
 
-  goodsList: (categoryId: number, page = 1) =>
-    post<{ list: Goods[]; total?: number }>('/Shop/goodsList', {
-      token: SITE.shopToken,
-      keywords: '',
-      category_id: categoryId,
-      goods_type: 'card',
-      current: page,
-      pageSize: 50,
-    }).then(unwrap),
+  goodsList: (categoryId: number, page = 1, shopToken: string = SITE.shopToken) =>
+    post<{ list: Goods[]; total?: number }>(
+      '/Shop/goodsList',
+      {
+        token: shopToken,
+        keywords: '',
+        category_id: categoryId,
+        goods_type: 'card',
+        current: page,
+        pageSize: 50,
+      },
+      { preferDirect: true, retryable: true }
+    ).then(unwrap),
 
   goodsInfo: (goodsKey: string) =>
-    post<GoodsInfo>('/Shop/goodsInfo', { goods_key: goodsKey }).then(unwrap),
+    post<GoodsInfo>('/Shop/goodsInfo', { goods_key: goodsKey }, { preferDirect: true, retryable: true }).then(unwrap),
 
   userChannels: (shopUserToken: string) =>
-    post<Channel[]>('/Shop/getUserChannel', { token: shopUserToken }).then(unwrap),
+    post<Channel[]>(
+      '/Shop/getUserChannel',
+      { token: shopUserToken },
+      { preferDirect: true, retryable: true }
+    ).then(unwrap),
 
   goodsPrice: (p: { goods_key: string; quantity: number; coupon_code: string; channel_id: number }) =>
-    post<PriceInfo>('/Shop/getGoodsPrice', p).then(unwrap),
+    post<PriceInfo>('/Shop/getGoodsPrice', p, { preferDirect: true, retryable: true }).then(unwrap),
 
   /** 下单：成功返回 { total_amount, trade_no, payurl } */
   payOrder: (p: {
@@ -166,39 +291,50 @@ export const api = {
     channel_id: number
     contact: string
   }) =>
-    post<PayOrderResult>('/Pay/order', { ...p, extend: {} }).then((r) => {
+    post<PayOrderResult>('/Pay/order', { ...p, extend: {} }, { preferDirect: true, retryable: false }).then((r) => {
       if (r.code === 0) throw new Error(r.msg || '下单失败')
       return r.data
     }),
 
   /** 轮询支付状态：code===1 表示已支付 */
-  payQuery: (tradeNo: string) => post<unknown>('/Pay/query', { trade_no: tradeNo }),
+  payQuery: (tradeNo: string) =>
+    post<unknown>('/Pay/query', { trade_no: tradeNo }, { preferDirect: true, retryable: true }),
 
   captchaStart: () =>
-    post<CaptchaStart>('/Common/captchaStart', {})
+    post<CaptchaStart>('/Common/captchaStart', {}, { preferDirect: false, retryable: true })
       .then(unwrap)
       .then((cap) => ({ ...cap, img_url: proxify(cap.img_url), check_url: proxify(cap.check_url) })),
 
   /** 校验图形验证码，签名算法与官方前端一致 */
   captchaCheck: (cap: CaptchaStart, code: string) => {
     const sign = md5(md5(code + cap.ip) + 'JING')
-    return post<{ ticket: string }>(cap.check_url, { code, sign }).then(unwrap)
+    return post<{ ticket: string }>(cap.check_url, { code, sign }, { preferDirect: false, retryable: false }).then(
+      unwrap
+    )
   },
 
   orderList: (keywords: string, ticket: string, page = 1) =>
-    post<{ list: OrderItem[]; total?: number }>('/Order/list', {
-      keywords,
-      ticket,
-      current: page,
-      pageSize: 20,
-    }).then(unwrap),
+    post<{ list: OrderItem[]; total?: number }>(
+      '/Order/list',
+      {
+        keywords,
+        ticket,
+        current: page,
+        pageSize: 20,
+      },
+      { preferDirect: false, retryable: true }
+    ).then(unwrap),
 
   orderInfo: (tradeNo: string, queryPassword?: string) =>
-    post<Record<string, unknown>>('/Order/info', {
-      trade_no: tradeNo,
-      query_password: queryPassword,
-      dump: 1,
-    }).then(unwrap),
+    post<Record<string, unknown>>(
+      '/Order/info',
+      {
+        trade_no: tradeNo,
+        query_password: queryPassword,
+        dump: 1,
+      },
+      { preferDirect: false, retryable: true, fallbackDirect: true }
+    ).then(unwrap),
 }
 
 // ---------- 工具函数 ----------
